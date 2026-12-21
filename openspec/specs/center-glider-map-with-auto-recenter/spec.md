@@ -10,9 +10,9 @@ Keeps the paraglider position marker continuously anchored on the flight map and
 The application SHALL keep the paraglider position marker anchored at the target screen position as flight telemetry coordinates update, moving the camera continuously at display frame rate between fixes rather than in one step per fix.
 
 #### Scenario: Telemetry coordinate stream update
-- **WHEN** incoming GPS coordinates or mock flight steps advance
-- **AND** the map is in center-locked state (`_centerOnPilot == true`)
-- **THEN** `MapWidget` moves its camera so that the glider marker remains anchored at the designated screen coordinates.
+- **WHEN** valid live coordinates or recorded replay positions arrive
+- **AND** the map is center-locked
+- **THEN** the map moves its camera so that the glider marker remains anchored at the designated screen coordinates.
 - **AND** the camera follows the smoothed pilot position on every rendered frame, without a visible step when a fix arrives.
 
 #### Scenario: In-flight zoom adjustments
@@ -77,3 +77,15 @@ The map SHALL accept zoom-in, zoom-out and recenter commands from map control wi
 #### Scenario: Map disposed while controls exist
 - **WHEN** the map widget is removed or the screen changes
 - **THEN** pending commands from external controls SHALL be dropped without error and the inactivity timer SHALL be cancelled.
+
+### Requirement: Initial live centering requires a valid fix
+At live startup and on return from replay, BrandyFly SHALL center and follow the pilot once a fresh valid live fix is available, even if the barometric/vario domain is unavailable. Before that fix, it SHALL permit map browsing without a live pilot marker. Loss of a usable fix SHALL NOT present a stale or fabricated position as current.
+
+#### Scenario: First fix arrives without a barometer
+- **WHEN** the app launches with no fix and later receives a fresh valid fix while the barometer remains unavailable
+- **THEN** the pilot marker appears and the map automatically follows it at its orientation anchor
+- **AND** ordinary pan and recenter behavior applies thereafter.
+
+#### Scenario: Fix becomes stale while the map is following
+- **WHEN** a valid fix is no longer available from any active source
+- **THEN** the map remains browsable and does not display a live marker at stale or placeholder coordinates.

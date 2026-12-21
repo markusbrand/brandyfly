@@ -139,35 +139,12 @@ The replay controller SHALL display a free-floating, draggable, and collapsible 
 - **THEN** the Replay HUD remains visible at its current position and playback continues uninterrupted
 
 ### Requirement: Modular telemetry provider abstraction and hot switching
-The telemetry subsystem SHALL define modular provider contracts in Dart (`ITelemetrySource`) and Rust (`TelemetrySource`) allowing dynamic registration, lifecycle management (initialize, start, pause, stop, dispose), and hot attachment/switching of physical BLE sensors, internal sensors, IGC replay streams, and procedural flight generators without loss of tracking state.
+The telemetry subsystem SHALL support lifecycle management and hot switching of physical Bluetooth, internal sensor, and recorded replay providers. Switching between live sources SHALL retain the active tracking session. Deterministic automated fixtures SHALL remain isolated from app runtime providers.
 
 #### Scenario: Hot-switching telemetry source during active tracking
-- **WHEN** a flight tracking session is active and a different telemetry source is attached
-- **THEN** the pipeline detaches the previous source and attaches the new telemetry provider
-- **AND** downstream KPIs and vario display widgets continue updating without pipeline resets
-
-### Requirement: Procedural synthetic paragliding flight generation
-The synthetic flight generator in `flight_core` and mobile layer SHALL generate deterministic sensor streams for standard paragliding flight phases including steady glide, 360-degree thermaling turn with +2.5 m/s climb rate, and sink recovery.
-
-#### Scenario: Generating steady glide maneuver
-- **WHEN** the generator runs the steady glide scenario with a configured seed
-- **THEN** sensor events reflect constant bearing, steady forward speed between 35-42 km/h, and steady sink rate between 1.0-1.4 m/s
-
-#### Scenario: Generating 360-degree thermal climb maneuver
-- **WHEN** the generator runs the thermaling scenario
-- **THEN** coordinates trace a continuous circular 360-degree arc with a positive climb rate averaging +2.5 m/s and corresponding barometric pressure decrease
-
-#### Scenario: Generating sink recovery maneuver
-- **WHEN** the generator runs the sink recovery scenario
-- **THEN** the telemetry stream transitions through heavy sink (-3.0 m/s or greater) back to stabilized level glide with altitude loss accurately accumulated
-
-### Requirement: Automated web and unsupported platform fallback
-The application startup lifecycle SHALL automatically detect web execution environments (`kIsWeb`) or platforms lacking native FFI support and activate simulated telemetry or replay mode without raising missing plugin exceptions.
-
-#### Scenario: App boots on Flutter Web or unsupported platform
-- **WHEN** BrandyFly launches on Flutter Web or a platform where native sensor plugins are absent
-- **THEN** the app initializes with the synthetic telemetry source or bundled sample flight replay
-- **AND** renders flight instruments and dashboard cards interactively without startup errors
+- **WHEN** an active recording falls back from an external vario to eligible phone sensors
+- **THEN** downstream KPIs continue to update from valid inputs
+- **AND** the existing recording session continues without a reset or fabricated gap samples.
 
 ### Requirement: Modal post-flight summary sheet
 The application SHALL display a modal post-flight summary bottom sheet immediately following landing detection, providing flight metrics, a route map preview, an upload button to XContest.org, and logbook navigation.
@@ -235,3 +212,15 @@ The live flight screen SHALL provide a free-floating, draggable, and collapsible
 #### Scenario: Collapsing and expanding platform metadata on the recording overlay
 - **WHEN** the pilot toggles the collapse/expand control on the recording status overlay
 - **THEN** the secondary platform status text (`Running on: ...`) SHALL collapse or expand cleanly while preserving the dragged screen position within safe area boundaries.
+
+### Requirement: Recorded flight replay is the only non-live cockpit mode
+BrandyFly SHALL provide non-live cockpit telemetry only when the pilot explicitly starts replay of a recorded flight from Flights. App builds SHALL NOT expose a mock mode, synthetic controls, generated idle readings, or automatic replay. Missing native providers SHALL leave live instruments unavailable without preventing navigation to Flights and supported recorded-flight replay.
+
+#### Scenario: Startup without native sensor plugins
+- **WHEN** BrandyFly opens in a simulator, on web, or on another supported app target where native sensors are not accessible
+- **THEN** it opens without a sensor-plugin startup error, shows unavailable live readings, and does not start generated telemetry or replay.
+
+#### Scenario: Replay a sample flight offline
+- **WHEN** the pilot opens Flights and taps Replay on the bundled sample or another locally stored flight without internet access
+- **THEN** the Replay HUD and recorded telemetry appear
+- **AND** replay samples are not written to live flight records or used for live sensor readiness.
