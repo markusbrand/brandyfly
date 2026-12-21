@@ -26,6 +26,8 @@ class SensorReadinessService extends ChangeNotifier {
     DateTime Function()? clock,
     bool enableWatchdog = true,
   })  : _telemetryRepository = telemetryRepository,
+        // Preserve the public named parameter while keeping the field private.
+        // ignore: prefer_initializing_formals
         _selectedSensors = selectedSensors,
         _probeCapabilities =
             probeCapabilities ?? (() => native.getSensorCapabilities()),

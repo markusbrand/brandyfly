@@ -16,8 +16,9 @@ class LiveAccessoryInventory {
   final List<LiveAccessory> devices;
 
   factory LiveAccessoryInventory.decode(Object? payload) {
-    if (payload is! Map)
+    if (payload is! Map) {
       return const LiveAccessoryInventory(LiveAccessoryStatus.interrupted);
+    }
     final status =
         LiveAccessoryStatus.values.asNameMap()[payload['status']] ??
         LiveAccessoryStatus.interrupted;

@@ -87,8 +87,9 @@ class LiveSensorSelector extends ValueNotifier<SelectedLiveSensors> {
       if (status == LiveSensorStatus.sample) return LiveSensorStatus.stale;
       if (status == LiveSensorStatus.waiting) {
         if (_accessory[domain]?.isSample == true) return LiveSensorStatus.stale;
-        if (_interruptedAccessory.contains(domain))
+        if (_interruptedAccessory.contains(domain)) {
           return LiveSensorStatus.interrupted;
+        }
       }
       return status;
     }

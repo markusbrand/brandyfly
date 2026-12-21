@@ -77,8 +77,9 @@ class AccessoryReconnect extends ChangeNotifier {
   void updateInventory(LiveAccessoryInventory value) {
     if (_disposed) return;
     final old = _inventory;
-    if (old.status == value.status && listEquals(old.devices, value.devices))
+    if (old.status == value.status && listEquals(old.devices, value.devices)) {
       return;
+    }
     _inventory = value;
     if (value.status != LiveAccessoryStatus.available ||
         (_current != null && !value.devices.any((d) => d.id == _current))) {
@@ -95,8 +96,9 @@ class AccessoryReconnect extends ChangeNotifier {
   void select(String id) {
     if (_disposed ||
         _inventory.status != LiveAccessoryStatus.available ||
-        !_inventory.devices.any((device) => device.id == id))
+        !_inventory.devices.any((device) => device.id == id)) {
       return;
+    }
     final value = AccessoryHistory(
       preferred: id,
       recent: _history?.recent ?? const [],
@@ -120,8 +122,9 @@ class AccessoryReconnect extends ChangeNotifier {
         event.source != LiveSensorSource.accessory ||
         event.deviceId != _current ||
         event.attemptId != _generation ||
-        !event.isFreshAt(now(), freshness))
+        !event.isFreshAt(now(), freshness)) {
       return false;
+    }
     if (!event.isSample) {
       if (event.status == LiveSensorStatus.interrupted) {
         final wasWorking = _usable.isNotEmpty;
@@ -209,8 +212,9 @@ class AccessoryReconnect extends ChangeNotifier {
     if (_disposed ||
         attempt != _generation ||
         _current == null ||
-        _usable.isNotEmpty)
+        _usable.isNotEmpty) {
       return;
+    }
     _cancel();
     _advance();
   }
