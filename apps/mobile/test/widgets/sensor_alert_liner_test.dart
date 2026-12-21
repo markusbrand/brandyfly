@@ -93,19 +93,12 @@ void main() {
       expect(find.textContaining('Bluetooth vario disconnected'), findsOneWidget);
     });
 
-    testWidgets('hides in mock flight mode and replay mode', (tester) async {
+    testWidgets('hides during recorded replay', (tester) async {
       await tester.pumpWidget(
         const MaterialApp(
           home: Scaffold(
             body: Column(
               children: [
-                SensorAlertLiner(
-                  state: SensorReadinessState(
-                    barometerStatus: SensorDomainStatus.hardwareMissing,
-                    gpsStatus: SensorDomainStatus.hardwareMissing,
-                    isMockFlightMode: true,
-                  ),
-                ),
                 SensorAlertLiner(
                   state: SensorReadinessState(
                     barometerStatus: SensorDomainStatus.hardwareMissing,

@@ -445,9 +445,9 @@ void main() {
       expect(repository.telemetry.value.glide, greaterThanOrEqualTo(8.0));
       expect(repository.telemetry.value.glide, lessThanOrEqualTo(50.0));
 
-      // Detach source -> resets glide averager back to idle default (8.4)
+      // An idle cockpit does not report a numeric glide ratio.
       repository.detachSource();
-      expect(repository.telemetry.value.glide, closeTo(8.4, 0.01));
+      expect(repository.telemetry.value.glide, isNull);
     });
   });
 }

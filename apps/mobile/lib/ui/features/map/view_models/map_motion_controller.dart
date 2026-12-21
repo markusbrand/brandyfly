@@ -161,6 +161,22 @@ class MapMotionController {
     _ensureTicking();
   }
 
+  /// Drops the pilot state immediately; the surrounding map keeps its last
+  /// browsing viewport and chooses whether to follow when a new fix arrives.
+  void clearFix() {
+    if (_disposed) return;
+    _smoother.reset();
+    _pendingFixes.clear();
+    _lastPushed = null;
+    _lastFrame = null;
+    _following = false;
+    _forceFrame = false;
+    _recenter.jumpTo(1);
+    _zoom.jumpTo(_zoom.target);
+    _orientation.jumpTo(_orientation.target);
+    _ticker.stop();
+  }
+
   /// Changes the zoom (eased unless [animate] is false).
   void setZoom(double zoom, {bool animate = true}) {
     if (_disposed || zoom == _zoom.target) return;
@@ -256,10 +272,13 @@ class MapMotionController {
 
   /// Computes the frame for time [t] (exposed for tests).
   MotionFrame? computeFrame(double t) {
-    final s = _smoother.sample(t);
-    if (s == null) return null;
     _zoom.advance(t);
     final orient = (_orientation..advance(t)).value;
+    final s = _smoother.sample(t);
+    if (s == null) {
+      _recenter.advance(t);
+      return null;
+    }
     final pilot = LatLng(s.latitude, s.longitude);
     final targetBearing = MotionSmoother.normalizeDeg(
       MotionSmoother.shortestDelta(0, s.headingDeg) * orient,

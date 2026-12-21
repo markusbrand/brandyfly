@@ -37,16 +37,15 @@ class ThermalMapWidget extends StatefulWidget {
     this.style = ThermalMapStyle.xctrackBubbles,
     this.showCore = true,
     this.historySeconds = 90,
-    this.altitudeM = 1450.0,
-    this.speedKmh = 38.5,
-    this.climbRateMs = 2.4,
-    this.headingDeg = 140.0,
+    this.altitudeM,
+    this.speedKmh,
+    this.climbRateMs,
+    this.headingDeg = 0.0,
     this.windDirDeg,
     this.windSpeedKmh,
     this.trackPoints,
     this.coreOffset,
     this.referenceTime,
-    this.preview = false,
     this.onZoomIn,
     this.onZoomOut,
   });
@@ -54,9 +53,9 @@ class ThermalMapWidget extends StatefulWidget {
   final ThermalMapStyle style;
   final bool showCore;
   final int historySeconds;
-  final double altitudeM;
-  final double speedKmh;
-  final double climbRateMs;
+  final double? altitudeM;
+  final double? speedKmh;
+  final double? climbRateMs;
 
   /// Pilot track heading (degrees). Must not be the wind direction.
   final double headingDeg;
@@ -66,7 +65,7 @@ class ThermalMapWidget extends StatefulWidget {
   final double? windSpeedKmh;
 
   /// Live circling track window, metres relative to the pilot
-  /// (dx east, dy south). Never replaced by demo data unless [preview].
+  /// (dx east, dy south). Empty when there is no measured track.
   final List<ThermalPoint>? trackPoints;
 
   /// Estimated thermal core, metres relative to the pilot (dx east, dy south).
@@ -76,9 +75,6 @@ class ThermalMapWidget extends StatefulWidget {
   /// Defaults to the wall clock.
   final DateTime? referenceTime;
 
-  /// True when no live/replay telemetry is active: renders a labelled demo
-  /// track instead of live data.
-  final bool preview;
   final VoidCallback? onZoomIn;
   final VoidCallback? onZoomOut;
 
@@ -171,7 +167,6 @@ class _ThermalMapWidgetState extends State<ThermalMapWidget>
                     trackPoints: widget.trackPoints,
                     coreOffset: widget.coreOffset,
                     referenceTime: widget.referenceTime,
-                    preview: widget.preview,
                     pulseAnimation: _pulseController,
                     useAirmassTrack: _useAirmassTrack,
                   ),
@@ -179,33 +174,6 @@ class _ThermalMapWidgetState extends State<ThermalMapWidget>
               ),
             ),
           ),
-
-          if (widget.preview)
-            Positioned(
-              left: 8,
-              bottom: 8,
-              child: IgnorePointer(
-                child: Container(
-                  key: const Key('thermal_map_preview_label'),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.amber.shade800.withAlpha(220),
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  child: const Text(
-                    'PREVIEW',
-                    style: TextStyle(
-                      color: Colors.black,
-                      fontSize: 10,
-                      fontWeight: FontWeight.w900,
-                    ),
-                  ),
-                ),
-              ),
-            ),
 
           // Zoom & Recenter Controls Overlay
           Positioned(
@@ -376,7 +344,6 @@ class _ThermalMapPainter extends CustomPainter {
     required this.trackPoints,
     required this.coreOffset,
     required this.referenceTime,
-    required this.preview,
     required this.pulseAnimation,
     required this.useAirmassTrack,
   }) : super(
@@ -388,16 +355,15 @@ class _ThermalMapPainter extends CustomPainter {
   final int historySeconds;
   final double zoomLevel;
   final Offset panOffset;
-  final double altitudeM;
-  final double speedKmh;
-  final double climbRateMs;
+  final double? altitudeM;
+  final double? speedKmh;
+  final double? climbRateMs;
   final double headingDeg;
   final double? windDirDeg;
   final double? windSpeedKmh;
   final List<ThermalPoint>? trackPoints;
   final Offset? coreOffset;
   final DateTime? referenceTime;
-  final bool preview;
   final Animation<double> pulseAnimation;
 
   DateTime get _now => referenceTime ?? DateTime.now();
@@ -508,50 +474,7 @@ class _ThermalMapPainter extends CustomPainter {
     canvas.drawLine(const Offset(0, -180), const Offset(0, 180), _axisPaint);
   }
 
-  List<ThermalPoint> _resolveTrackPoints() {
-    if (trackPoints != null && trackPoints!.isNotEmpty) {
-      return trackPoints!;
-    }
-    // Demo data only in labelled preview mode; never during live flight.
-    if (!preview) return const [];
-
-    // Generate a realistic circling spiral track with varying lift/sink
-    final now = _now;
-    final points = <ThermalPoint>[];
-    const totalPoints = 36;
-    const turnRadius = 65.0;
-
-    // Simulate 2.5 full thermal turns with core on the upper-right (dx: 25, dy: -20)
-    for (int i = 0; i < totalPoints; i++) {
-      final tRatio = i / totalPoints;
-      final angle = (tRatio * 5 * math.pi) - (headingDeg * math.pi / 180.0);
-      final ageSeconds = (1.0 - tRatio) * historySeconds;
-      final timestamp = now.subtract(
-        Duration(milliseconds: (ageSeconds * 1000).toInt()),
-      );
-
-      // Circling coordinates relative to glider at origin
-      final px = turnRadius * math.cos(angle) + (1.0 - tRatio) * 15;
-      final py = turnRadius * math.sin(angle) - (1.0 - tRatio) * 10;
-
-      // Realistic climb/sink model: highest climb near the core offset
-      final distToCore = math.sqrt(math.pow(px - 25, 2) + math.pow(py + 20, 2));
-      double simulatedClimb = 3.5 - (distToCore / 25.0);
-      if (simulatedClimb < -2.0) simulatedClimb = -2.0;
-
-      points.add(
-        ThermalPoint(
-          dx: px,
-          dy: py,
-          climbRateMs: simulatedClimb,
-          timestamp: timestamp,
-          altitudeM: altitudeM - (1.0 - tRatio) * 50,
-        ),
-      );
-    }
-
-    return points;
-  }
+  List<ThermalPoint> _resolveTrackPoints() => trackPoints ?? const [];
 
   /// Calculates alpha transparency (0..255) based on climb/sink rate
   int _calculateAlpha(double climbRate, double ageDecay) {
@@ -672,29 +595,7 @@ class _ThermalMapPainter extends CustomPainter {
       if (p.climbRateMs > maxClimb) maxClimb = p.climbRateMs;
     }
 
-    // Live: engine-estimated core. Preview: local lift-weighted centroid.
-    Offset? coreCenter = coreOffset;
-    if (coreCenter == null && preview) {
-      double totalWeight = 0.0;
-      double weightedX = 0.0;
-      double weightedY = 0.0;
-      final now = _now;
-      final (wx, wy) = _windDrift;
-      for (final p in points) {
-        final climb = p.climbRateMs;
-        if (climb > 0.5) {
-          final weight = climb * climb;
-          final ageSec = now.difference(p.timestamp).inMilliseconds / 1000.0;
-          weightedX += (p.dx + wx * ageSec) * weight;
-          weightedY += (p.dy + wy * ageSec) * weight;
-          totalWeight += weight;
-        }
-      }
-      if (totalWeight > 0) {
-        coreCenter = Offset(weightedX / totalWeight, weightedY / totalWeight);
-      }
-    }
-
+    final coreCenter = coreOffset;
     if (coreCenter != null) {
       // Draw dashed guidance line from glider to core
       _driftPaint.color = Colors.white.withAlpha(120);
@@ -901,7 +802,6 @@ class _ThermalMapPainter extends CustomPainter {
         oldDelegate.trackPoints != trackPoints ||
         oldDelegate.coreOffset != coreOffset ||
         oldDelegate.referenceTime != referenceTime ||
-        oldDelegate.preview != preview ||
         oldDelegate.useAirmassTrack != useAirmassTrack;
   }
 }

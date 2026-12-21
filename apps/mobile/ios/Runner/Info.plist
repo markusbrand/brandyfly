@@ -66,6 +66,10 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>BrandyFly uses your precise location while you use the app to show your position, display flight instruments, and record flights.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>BrandyFly uses the phone's barometer to measure pressure and changes in altitude during flight.</string>
 	<key>NSAppTransportSecurity</key>
 	<dict>
 		<key>NSAllowsLocalNetworking</key>

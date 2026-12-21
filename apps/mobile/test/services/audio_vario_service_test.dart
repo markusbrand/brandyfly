@@ -104,6 +104,14 @@ void main() {
       expect(mockEngine.lastCommand.state, AudioVarioToneState.climb);
     });
 
+    test('unavailable climb silences an active tone immediately', () async {
+      await service.start();
+      service.processVario(2.0);
+      expect(mockEngine.lastCommand.state, AudioVarioToneState.climb);
+      service.processVario(null);
+      expect(mockEngine.lastCommand.state, AudioVarioToneState.silent);
+    });
+
     test('Watchdog auto-silences audio when telemetry stalls', () async {
       await service.start();
 

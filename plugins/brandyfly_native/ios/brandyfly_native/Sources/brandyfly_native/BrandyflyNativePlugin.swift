@@ -161,22 +161,42 @@ final class IosAudioVarioSynthesizer {
 
 public class BrandyflyNativePlugin: NSObject, FlutterPlugin {
   private let audioSynthesizer = IosAudioVarioSynthesizer()
+  private let phoneSensors = IosPhoneSensors()
+  private var liveChannel: FlutterEventChannel?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "brandyfly_native", binaryMessenger: registrar.messenger())
     let instance = BrandyflyNativePlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
+    let liveChannel = FlutterEventChannel(name: "brandyfly_native/live_sensors", binaryMessenger: registrar.messenger())
+    liveChannel.setStreamHandler(instance.phoneSensors)
+    instance.liveChannel = liveChannel
+  }
+
+  public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    _ = phoneSensors.onCancel(withArguments: nil)
+    liveChannel?.setStreamHandler(nil)
+    liveChannel = nil
+    _ = audioSynthesizer.stop()
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
     switch call.method {
     case "getPlatformVersion":
       result("iOS " + UIDevice.current.systemVersion)
-    case "configureLocalMockFlightMode":
-      result(nil)
     case "getMonotonicTimeNanos":
       let nano = clock_gettime_nsec_np(CLOCK_MONOTONIC_RAW)
       result(Int64(nano))
+    case "getLiveSensorClockNanos":
+      result(IosPhoneSensors.clockNanos())
+    case "openSensorSettings":
+      guard let url = URL(string: UIApplication.openSettingsURLString) else { result(false); return }
+      UIApplication.shared.open(url, options: [:]) { result($0) }
+    case "supportsLiveAccessories", "startLiveAccessory":
+      // SkyDrop 1 is Bluetooth Classic SPP; iOS does not expose this accessory.
+      result(false)
+    case "requestLiveAccessoryAccess", "stopLiveAccessory":
+      result(nil)
     case "runNativeBenchmark":
       let benchmarkResult = runIosSensorBenchmark()
       result(benchmarkResult)

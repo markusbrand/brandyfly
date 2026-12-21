@@ -75,23 +75,23 @@ class FlightWidgetContent extends StatelessWidget {
   Widget build(BuildContext context) {
     switch (model.type) {
       case WidgetType.altitude:
-        return _numeric<int>(
-          select: (t) => t.altitude.round(),
-          format: (v) => '$v',
+        return _numeric<int?>(
+          select: (t) => t.altitude?.round(),
+          format: (v) => v == null ? '---' : '$v',
           label: 'Altitude',
           unit: 'm',
         );
       case WidgetType.speed:
-        return _numeric<int>(
-          select: (t) => (t.speed * 10).round(),
-          format: (v) => (v / 10).toStringAsFixed(1),
+        return _numeric<int?>(
+          select: (t) => _tenths(t.speed),
+          format: (v) => v == null ? '---' : (v / 10).toStringAsFixed(1),
           label: 'Speed',
           unit: 'km/h',
         );
       case WidgetType.glide:
-        return _numeric<int>(
-          select: (t) => (t.glide * 10).round(),
-          format: (v) => (v / 10).toStringAsFixed(1),
+        return _numeric<int?>(
+          select: (t) => _tenths(t.glide),
+          format: (v) => v == null ? '---' : (v / 10).toStringAsFixed(1),
           label: 'Glide',
           unit: 'L/D',
         );
@@ -122,16 +122,15 @@ class FlightWidgetContent extends StatelessWidget {
           },
         );
       case WidgetType.varioBar:
-        return ValueSelector<CockpitTelemetry, (int, int?)>(
+        return ValueSelector<CockpitTelemetry, (int?, int?)>(
           listenable: telemetry,
-          select: (t) => (
-            (t.climb * 10).round(),
-            t.averageClimb != null ? (t.averageClimb! * 10).round() : null,
-          ),
+          select: (t) => (_tenths(t.climb), _tenths(t.averageClimb)),
           builder: (context, v) {
             RebuildProbe.tick(_probeKey);
+            final climb = v.$1;
+            if (climb == null) return const Center(child: Text('---'));
             return VarioLiftSinkBar(
-              climbRateMs: v.$1 / 10,
+              climbRateMs: climb / 10,
               averageClimbMs: v.$2 != null ? v.$2! / 10 : null,
               showAverager: model.effectiveVarioShowAverager,
               style: model.effectiveVarioStyle,
@@ -176,13 +175,13 @@ class FlightWidgetContent extends StatelessWidget {
           mapTrackShowOlderTail: model.effectiveMapTrackShowOlderTail,
         );
       case WidgetType.thermalMap:
-        return ValueSelector<CockpitTelemetry, (int, int, int, int, int, bool)>(
+        return ValueSelector<CockpitTelemetry, (int, int?, int?, int?, int, bool)>(
           listenable: telemetry,
           select: (t) => (
             t.thermal.revision,
-            t.altitude.round(),
-            (t.speed * 10).round(),
-            (t.climb * 10).round(),
+            t.altitude?.round(),
+            _tenths(t.speed),
+            _tenths(t.climb),
             t.effectiveHeading.round(),
             t.hasSource,
           ),
@@ -194,24 +193,38 @@ class FlightWidgetContent extends StatelessWidget {
       case WidgetType.airspaceSideCut:
         return ValueSelector<
           CockpitTelemetry,
-          (int, int, int, int, int, int, int)
+          (int, int, int, int, int, int, int)?
         >(
           listenable: telemetry,
-          select: (t) => (
-            ((t.latitude ?? 47.53) * 4000).round(),
-            ((t.longitude ?? 13.68) * 4000).round(),
-            t.altitude.round(),
-            (t.speed * 10).round(),
-            t.effectiveHeading.round(),
-            (t.glide.clamp(1.0, 30.0) * 10).round(),
-            (t.hag ?? 300.0).round(),
-          ),
+          select: (t) {
+            final alt = t.altitude;
+            final speed = _tenths(t.speed);
+            final glide = t.glide;
+            final position = t.pilotPosition;
+            final heading = t.heading;
+            final hag = t.hag;
+            if (alt == null || speed == null || glide == null ||
+                position == null || heading == null || hag == null) {
+              return null;
+            }
+            return (
+              (position.latitude * 4000).round(),
+              (position.longitude * 4000).round(),
+              alt.round(), speed, heading.round(),
+              (glide.clamp(1.0, 30.0) * 10).round(),
+              hag.round(),
+            );
+          },
           builder: (context, v) {
             RebuildProbe.tick(_probeKey);
+            if (v == null) return const Center(child: Text('Airspace profile unavailable'));
             final t = telemetry.value;
             final airspaceService = Provider.of<AirspaceService?>(context);
-            final lat = t.latitude ?? 47.53;
-            final lon = t.longitude ?? 13.68;
+            if (airspaceService?.activeAlertLevel == AirspaceAlertLevel.unavailable) {
+              return const Center(child: Text('Airspace profile unavailable'));
+            }
+            final lat = t.latitude!;
+            final lon = t.longitude!;
             final clampedGlide = v.$6 / 10.0;
             final alt = v.$3.toDouble();
             final heading = v.$5.toDouble();
@@ -313,6 +326,8 @@ class FlightWidgetContent extends StatelessWidget {
   }
 }
 
+int? _tenths(double? value) => value == null ? null : (value * 10).round();
+
 /// Thermal map fed by the live thermal assistant state. Holds the projection
 /// adapter so unchanged track data is not re-projected on every rebuild.
 class _LiveThermalMap extends StatefulWidget {
@@ -332,29 +347,31 @@ class _LiveThermalMapState extends State<_LiveThermalMap> {
   Widget build(BuildContext context) {
     final t = widget.telemetry;
     final model = widget.model;
-    final preview = !t.hasSource;
-    if (!preview) {
-      _adapter.update(
-        t.thermal,
-        pilotLat: t.latitude,
-        pilotLon: t.longitude,
-        historySeconds: model.effectiveThermalMapHistorySeconds,
-      );
+    final altitude = t.altitude;
+    final speed = t.speed;
+    final climb = t.climb;
+    if (altitude == null || speed == null || climb == null) {
+      return const Center(child: Text('Thermal data unavailable'));
     }
+    _adapter.update(
+      t.thermal,
+      pilotLat: t.latitude,
+      pilotLon: t.longitude,
+      historySeconds: model.effectiveThermalMapHistorySeconds,
+    );
     return ThermalMapWidget(
       style: model.effectiveThermalMapStyle,
       showCore: model.effectiveThermalMapShowCore,
       historySeconds: model.effectiveThermalMapHistorySeconds,
-      altitudeM: t.altitude,
-      speedKmh: t.speed,
-      climbRateMs: t.climb,
+      altitudeM: altitude,
+      speedKmh: speed,
+      climbRateMs: climb,
       headingDeg: t.effectiveHeading,
       windDirDeg: t.windDir,
       windSpeedKmh: t.windSpeed,
-      trackPoints: preview ? null : _adapter.points,
-      coreOffset: preview ? null : _adapter.core,
-      referenceTime: preview ? null : t.thermal.timestamp,
-      preview: preview,
+      trackPoints: _adapter.points,
+      coreOffset: _adapter.core,
+      referenceTime: t.thermal.timestamp,
     );
   }
 }

@@ -266,6 +266,107 @@ void main() {
       expect(bearings.last, greaterThan(60));
     });
 
+    testWidgets(
+      'browse without a fix, then anchor the first fix without pressure',
+      (tester) async {
+        final (service, telemetry) = await _pumpMap(
+          tester,
+          initial: const CockpitTelemetry(
+            altitude: null,
+            climb: null,
+            speed: null,
+            hasSource: true,
+          ),
+          orientation: MapOrientation.trackUp,
+        );
+        PilotMarkerPainter painter() =>
+            tester
+                    .widget<CustomPaint>(
+                      find.byKey(const Key('map_pilot_marker')),
+                    )
+                    .painter!
+                as PilotMarkerPainter;
+        expect(find.byType(MapLibreMap), findsOneWidget);
+        expect(painter().visible, isFalse);
+        expect(_state(tester).motion.smoother.hasFix, isFalse);
+        final browseCenter = _state(tester).cameraCenter;
+        await tester.drag(
+          find.byKey(const Key('map_gesture_detector')),
+          const Offset(80, 40),
+        );
+        await tester.pumpAndSettle();
+        expect(_state(tester).cameraCenter, isNot(browseCenter));
+        expect(painter().visible, isFalse);
+        telemetry.value = const CockpitTelemetry(
+          latitude: 0,
+          longitude: 0,
+          altitude: null,
+          climb: null,
+          hasSource: true,
+        );
+        await tester.pumpAndSettle();
+        expect(service.moves.last.position, const LatLng(0, 0));
+        expect(painter().visible, isTrue);
+        expect(painter().anchorFor(const Size(400, 500)).dy, 300);
+      },
+    );
+
+    testWidgets(
+      'loss hides both markers; recovery respects pan; replay exit centers live',
+      (tester) async {
+        final (service, telemetry) = await _pumpMap(tester);
+        final style = RecordingStyleController();
+        tester.widget<MapLibreMap>(find.byType(MapLibreMap)).onStyleLoaded!(
+          style,
+        );
+        await tester.pumpAndSettle();
+        await tester.drag(
+          find.byKey(const Key('map_gesture_detector')),
+          const Offset(80, 40),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          style.sourceData[MapFlightLayers.pilotSourceId],
+          contains('Point'),
+        );
+        final pannedCenter = service.moves.last.position;
+        telemetry.value = _fix(200, stale: true);
+        await tester.pumpAndSettle();
+        expect(_state(tester).motionFrame, isNull);
+        expect(
+          style.sourceData[MapFlightLayers.pilotSourceId],
+          isNot(contains('Point')),
+        );
+        expect(service.moves.last.position, pannedCenter);
+
+        telemetry.value = _fix(220);
+        await tester.pumpAndSettle();
+        expect(_state(tester).motionFrame!.following, isFalse);
+        expect(service.moves.last.position, pannedCenter);
+        expect(
+          style.sourceData[MapFlightLayers.pilotSourceId],
+          contains('Point'),
+        );
+        await tester.tap(find.byKey(const Key('btn_map_recenter')));
+        await tester.pumpAndSettle();
+        expect(_state(tester).motionFrame!.following, isTrue);
+
+        telemetry.value = _fix(4000).copyWith(isReplay: true);
+        await tester.pumpAndSettle();
+        expect(service.moves.last.position, telemetry.value.pilotPosition);
+        telemetry.value = const CockpitTelemetry(
+          hasSource: true,
+          isStale: true,
+        );
+        await tester.pumpAndSettle();
+        expect(_state(tester).motionFrame, isNull);
+        telemetry.value = _fix(240);
+        await tester.pumpAndSettle();
+        expect(service.moves.last.position, telemetry.value.pilotPosition);
+        expect(_state(tester).motionFrame!.following, isTrue);
+      },
+    );
+
     testWidgets('stale telemetry freezes the camera', (tester) async {
       final (service, telemetry) = await _pumpMap(tester);
       telemetry.value = _fix(10);

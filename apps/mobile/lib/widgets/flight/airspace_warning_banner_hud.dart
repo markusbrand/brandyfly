@@ -69,6 +69,14 @@ class _AirspaceWarningBannerHUDState extends State<AirspaceWarningBannerHUD>
   @override
   Widget build(BuildContext context) {
     final prox = widget.proximity;
+    if (prox.alertLevel == AirspaceAlertLevel.unavailable) {
+      return const IgnorePointer(
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Chip(label: Text('Airspace evaluation unavailable')),
+        ),
+      );
+    }
     if (prox.alertLevel == AirspaceAlertLevel.clear || _isDismissedForSession) {
       return const SizedBox.shrink();
     }

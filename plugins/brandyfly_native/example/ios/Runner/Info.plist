@@ -24,6 +24,10 @@
 	<string>????</string>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>The BrandyFly sensor probe checks foreground location acquisition.</string>
+	<key>NSMotionUsageDescription</key>
+	<string>The BrandyFly sensor probe checks foreground pressure acquisition.</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

@@ -302,11 +302,11 @@ class MapFlightLayers {
 
   /// Shows ([visible]) or hides the native pilot symbol.
   void updatePilot(
-    LatLng position,
+    LatLng? position,
     double headingDeg, {
     required bool visible,
   }) {
-    _pilotData = visible
+    _pilotData = visible && position != null
         ? TrackGeoJson.point(position, headingDeg)
         : TrackGeoJson.empty;
     if (_pilotData == _sentPilotData) return;

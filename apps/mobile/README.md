@@ -1,7 +1,6 @@
 # BrandyFly mobile
 
-Flutter application shell for Android, iOS, Linux, and Web. Product capabilities are introduced
-through OpenSpec changes; this module currently provides only the app shell.
+Flutter flight computer for Android and iOS, with desktop and web targets for UI development. The app always starts in live mode.
 
 ## Running the app
 
@@ -23,23 +22,9 @@ labels render in pink/green/red or not at all, and restoring the quick-boot
 snapshot with host GPU crashes the emulator. Details in
 [`docs/development.md`](../../docs/development.md#emulator-gpu-and-snapshot-pitfalls).
 
-## Local mock flight mode
+## Cockpit QA with recorded flights
 
-Run deterministic mock scenarios on a development laptop with:
-
-```sh
-flutter run -d android --dart-define=BRANDYFLY_LOCAL_MOCK_FLIGHT_MODE=true
-```
-
-Additional knobs:
-
-- `BRANDYFLY_LOCAL_MOCK_FIXTURE_VERSION`
-- `BRANDYFLY_LOCAL_MOCK_SEED`
-- `BRANDYFLY_LOCAL_MOCK_CLOCK_STEP_MS`
-- `BRANDYFLY_LOCAL_MOCK_START_ISO8601`
-- `BRANDYFLY_LOCAL_MOCK_PROVENANCE`
-
-Mock mode is development-only and is rejected in release builds.
+Wait for a live fix or check that the sensor liner identifies missing inputs. On a simulator or to demonstrate the cockpit offline, open **Flights** and tap **Replay Flight** for **Krippenstein - Bad Aussee (Sample)** or another local recording. The replay HUD updates as playback advances. Pause to check that the live sensor liner remains hidden; close replay to return immediately to the current live sensor status. No build flags are needed.
 
 ## Non-map previews
 
@@ -59,5 +44,4 @@ For a browser preview:
 flutter run -d web-server --web-port 8080
 ```
 
-The current app still renders only the minimal bootstrap shell, but the preview
-targets are ready for iterative UI work.
+On preview targets without native sensor plugins, live readings are unavailable. Use the same Flights replay workflow to exercise supported cockpit UI.

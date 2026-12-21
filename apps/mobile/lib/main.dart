@@ -11,6 +11,7 @@ import 'package:provider/provider.dart';
 import 'data/repositories/layout_repository.dart';
 import 'data/repositories/telemetry_repository.dart';
 import 'domain/models/cockpit_telemetry.dart';
+import 'domain/models/sensor_readiness.dart';
 import 'models/flight_model.dart';
 import 'services/airspace_service.dart';
 import 'services/audio_vario_service.dart';
@@ -23,11 +24,11 @@ import 'services/region_manager_service.dart';
 import 'services/screen_auto_switch_controller.dart';
 import 'services/screen_manager_service.dart';
 import 'services/sensor_readiness_service.dart';
-import 'services/telemetry/synthetic_telemetry_source.dart';
+import 'services/telemetry/live_sensor_session.dart';
+import 'services/telemetry/active_airspace_telemetry.dart';
 import 'services/ui_persistence_service.dart';
 import 'services/thermal_prefetch_service.dart';
 import 'services/xcontest_upload_service.dart';
-import 'ui/core/widgets/draggable_overlay_container.dart';
 import 'data/thermal/region_bounds_provider.dart';
 import 'data/thermal/thermal_tile_store.dart';
 import 'widgets/flight/flight_summary_sheet.dart';
@@ -35,7 +36,6 @@ import 'widgets/flight/flights_screen.dart';
 import 'widgets/flight/recording_status_overlay.dart';
 import 'widgets/flight/replay_control_overlay.dart';
 import 'widgets/flight/sensor_alert_liner.dart';
-import 'widgets/flight/synthetic_flight_controls.dart';
 import 'widgets/layout/layout_strategy_container.dart';
 import 'widgets/navigation/top_nav_bar.dart';
 import 'widgets/settings/pre_flight_coverage_prompt.dart';
@@ -44,18 +44,12 @@ import 'widgets/settings/ui_settings_panel.dart';
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
   SemanticsBinding.instance.ensureSemantics();
-  final config = MockFlightModeConfig.fromEnvironment();
-  final effectiveConfig = config.copyWith(
-    enabled: kDebugMode || config.enabled,
-  );
-  effectiveConfig.validateBuildMode(isReleaseBuild: kReleaseMode);
-  runApp(BrandyFlyApp(config: effectiveConfig));
+  runApp(const BrandyFlyApp());
 }
 
 class BrandyFlyApp extends StatefulWidget {
   const BrandyFlyApp({
     super.key,
-    required this.config,
     this.native = const BrandyflyNative(),
     this.screenManager,
     this.storageService,
@@ -72,7 +66,6 @@ class BrandyFlyApp extends StatefulWidget {
     this.sensorReadinessService,
   });
 
-  final MockFlightModeConfig config;
   final BrandyflyNative native;
   final ScreenManagerService? screenManager;
   final FlightStorageService? storageService;
@@ -98,22 +91,6 @@ class BrandyFlyApp extends StatefulWidget {
 }
 
 class _BrandyFlyAppState extends State<BrandyFlyApp> {
-  MockFlightReplay? _mockReplay;
-  SyntheticTelemetrySource? _syntheticTelemetry;
-  Timer? _timer;
-
-  /// Bumped when the mock scenario frame advances; only the simulation
-  /// overlay listens, so the flight canvas is not rebuilt every 2 s.
-  final ValueNotifier<int> _mockFrameTick = ValueNotifier<int>(0);
-
-  static const CockpitTelemetry _liveIdleTelemetry = CockpitTelemetry(
-    altitude: 1250.0,
-    speed: 38.0,
-    glide: 7.5,
-    hag: 280.0,
-    climb: 1.2,
-    history: [1200.0, 1220.0, 1235.0, 1250.0],
-  );
   String? _platformVersion;
   String? _startupError;
   bool _loading = true;
@@ -128,8 +105,10 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
   late RegionManagerService _regionManagerService;
   late AudioVarioService _audioVarioService;
   late AirspaceService _airspaceService;
+  late ActiveAirspaceTelemetry _airspaceTelemetry;
   StreamSubscription<AirspaceAlertLevel>? _airspaceAlertSub;
   late TelemetryRepository _telemetryRepository;
+  late LiveSensorSession _liveSensors;
   late SensorReadinessService _sensorReadinessService;
   late ScreenAutoSwitchController _autoSwitch;
   LayoutRepository? _ownedLayoutRepository;
@@ -143,6 +122,7 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
   @override
   void initState() {
     super.initState();
+    _liveSensors = LiveSensorSession(native: widget.native);
     _screenManager = widget.screenManager ?? ScreenManagerService();
     _trackingService = widget.trackingService ?? FlightTrackingService();
     _replayService = widget.replayService ?? FlightReplayService();
@@ -162,28 +142,32 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
           nativeClient: widget.native,
           elevationService: _elevationService,
         );
-    _airspaceService.attachFlightTrackingService(_trackingService);
-    _airspaceService.attachFlightReplayService(_replayService);
+    _telemetryRepository = TelemetryRepository(
+      replayService: _replayService,
+      trackingService: _trackingService,
+      elevationService: _elevationService,
+    )..attachLiveSensors(_liveSensors.selected, widget.native.liveSensorNow);
+    _airspaceTelemetry = ActiveAirspaceTelemetry(
+      live: _liveSensors.selected,
+      replay: _replayService,
+      now: () => widget.native.liveSensorNow,
+      liveGlide: () => _telemetryRepository.isReplayActive
+          ? null : _telemetryRepository.telemetry.value.glide,
+      freshness: _liveSensors.freshness,
+    );
+    _airspaceService.attachActiveTelemetry(_airspaceTelemetry);
     _airspaceAlertSub = _airspaceService.alertStream.listen((level) {
       if (level == AirspaceAlertLevel.warning ||
           level == AirspaceAlertLevel.violation) {
         _audioVarioService.playAirspaceAlert(level);
       }
     });
-    _telemetryRepository = TelemetryRepository(
-      replayService: _replayService,
-      trackingService: _trackingService,
-      elevationService: _elevationService,
-      idleTelemetry: widget.config.enabled
-          ? const CockpitTelemetry()
-          : _liveIdleTelemetry,
-    );
     _sensorReadinessService = widget.sensorReadinessService ??
         SensorReadinessService(
           telemetryRepository: _telemetryRepository,
           probeCapabilities: widget.sensorCapabilityProbe,
           native: widget.native,
-          isMockFlightMode: widget.config.enabled,
+          selectedSensors: _liveSensors.selected,
         );
     _sensorLifecycleListener = AppLifecycleListener(
       onResume: () {
@@ -200,20 +184,26 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
 
   void _syncReplayTelemetry() {
     _telemetryRepository.setReplayActive(_screenManager.isReplayActive);
+    _airspaceTelemetry.setReplayActive(_screenManager.isReplayActive);
   }
 
-  void _advanceMockFrame() {
-    final replay = _mockReplay;
-    if (!mounted || replay == null) return;
-    replay.advance();
-    _mockFrameTick.value++;
-  }
-
-  void _resetMockFrame() {
-    final replay = _mockReplay;
-    if (!mounted || replay == null) return;
-    replay.reset();
-    _mockFrameTick.value++;
+  Future<void> _openSensorSettings(SensorReadinessState readiness) async {
+    final gps = readiness.gpsStatus;
+    if (gps == SensorDomainStatus.disabled || gps == SensorDomainStatus.permissionDenied ||
+        readiness.barometerStatus == SensorDomainStatus.permissionDenied) {
+      var opened = false;
+      try {
+        opened = await widget.native.openSensorSettings(
+          target: gps == SensorDomainStatus.disabled ? 'location' : 'app',
+        );
+      } catch (_) {
+        // Missing or unavailable platform settings must not block navigation.
+      }
+      if (opened || !mounted) return;
+    }
+    _screenManager.toggleFlightsScreen(false);
+    _screenManager.toggleNavBar(false);
+    _screenManager.toggleSettingsPanel(true);
   }
 
   Future<void> _bootstrap() async {
@@ -259,39 +249,13 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
       final isNativeSupported = !kIsWeb;
       if (isNativeSupported) {
         try {
-          if (widget.config.enabled) {
-            await widget.native.configureLocalMockFlightMode(widget.config);
-          } else {
-            _platformVersion =
-                await widget.native.getPlatformVersion() ??
-                'Unknown platform version';
-          }
+          _platformVersion = await widget.native.getPlatformVersion() ??
+              'Unknown platform version';
         } on MissingPluginException {
           _platformVersion = 'Platform Fallback';
         }
       } else {
         _platformVersion = 'Flutter Web';
-      }
-
-      if (widget.config.enabled || kIsWeb) {
-        _sensorReadinessService.setMockFlightMode(true);
-        unawaited(_airspaceService.loadDachFixture().catchError((Object e) {
-          debugPrint('[BrandyFlyApp] Failed to load DACH airspace fixture: $e');
-          return 0;
-        }));
-        _mockReplay = MockFlightReplay(widget.config);
-        _syntheticTelemetry = SyntheticTelemetrySource(
-          seed: widget.config.seed.toInt(),
-        );
-        await _syntheticTelemetry!.initialize();
-        _trackingService.attachTelemetrySource(_syntheticTelemetry!);
-        _telemetryRepository.attachSource(_syntheticTelemetry!);
-        _syntheticTelemetry!.start();
-
-        _timer = Timer.periodic(
-          const Duration(seconds: 2),
-          (_) => _advanceMockFrame(),
-        );
       }
 
       unawaited(_sensorReadinessService.refreshCapabilities());
@@ -419,14 +383,13 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
 
   @override
   void dispose() {
-    _timer?.cancel();
     _lifecycleListener?.dispose();
     _sensorLifecycleListener?.dispose();
     _airspaceAlertSub?.cancel();
     _airspaceService.dispose();
+    _airspaceTelemetry.dispose();
     _audioVarioService.dispose();
     if (_ownsThermalPrefetch) _thermalPrefetch?.dispose();
-    _syntheticTelemetry?.dispose();
     _flightCompletedSub?.cancel();
     _screenManager.removeListener(_syncReplayTelemetry);
     _screenManager.dispose();
@@ -436,7 +399,7 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
       _sensorReadinessService.dispose();
     }
     _telemetryRepository.dispose();
-    _mockFrameTick.dispose();
+    _liveSensors.dispose();
     _trackingService.dispose();
     _replayService.dispose();
     if (widget.mapService == null) {
@@ -451,6 +414,7 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
   void _startReplay(FlightModel flight) {
     _replayService.loadFlight(flight);
     _telemetryRepository.setReplayActive(true);
+    _airspaceTelemetry.setReplayActive(true);
     _replayService.play();
     _screenManager.toggleFlightsScreen(false);
     _screenManager.toggleReplayMode(true);
@@ -538,11 +502,7 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
                               thermalPrefetchService: _thermalPrefetch,
                               regionManagerService: _regionManagerService,
                               audioVarioService: _audioVarioService,
-                            )
-                          : widget.config.enabled
-                          ? _MockFlightView(
-                              screenManager: _screenManager,
-                              telemetry: _telemetryRepository.telemetry,
+                              liveSensors: _liveSensors,
                             )
                           : _LiveFlightView(
                               platformVersion: _platformVersion ?? 'Unknown',
@@ -559,30 +519,6 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
                         onExit: _exitReplay,
                       ),
 
-                    // Floating Mock Flight Session & Mode Controller Overlay
-                    // Kept mounted (so its minimized state and dragged position
-                    // survive) but hidden while the nav bar, settings or edit mode
-                    // are shown, so it never covers the edit dock.
-                    if (widget.config.enabled)
-                      Visibility(
-                        visible:
-                            !_screenManager.isSettingsVisible &&
-                            !_screenManager.isNavBarVisible &&
-                            !_screenManager.isEditMode,
-                        maintainState: true,
-                        child: ValueListenableBuilder<int>(
-                          valueListenable: _mockFrameTick,
-                          builder: (context, _, _) => _SimulationControlOverlay(
-                            config: widget.config,
-                            replay: _mockReplay!,
-                            screenManager: _screenManager,
-                            replayService: _replayService,
-                            onNext: _advanceMockFrame,
-                            onReset: _resetMockFrame,
-                            synthetic: _syntheticTelemetry,
-                          ),
-                        ),
-                      ),
                   ],
                 );
 
@@ -599,11 +535,7 @@ class _BrandyFlyAppState extends State<BrandyFlyApp> {
                       state: readiness,
                       onOpenSettings: _screenManager.isSettingsVisible
                           ? null
-                          : () {
-                              _screenManager.toggleFlightsScreen(false);
-                              _screenManager.toggleNavBar(false);
-                              _screenManager.toggleSettingsPanel(true);
-                            },
+                          : () => unawaited(_openSensorSettings(readiness)),
                     ),
                   Expanded(
                     child: MediaQuery.removePadding(
@@ -683,268 +615,6 @@ class _LiveFlightView extends StatelessWidget {
             trackingService: trackingService,
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _MockFlightView extends StatelessWidget {
-  const _MockFlightView({required this.screenManager, required this.telemetry});
-
-  final ScreenManagerService screenManager;
-  final ValueListenable<CockpitTelemetry> telemetry;
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      floatingActionButton: screenManager.isEditMode
-          ? null
-          : FloatingActionButton(
-              tooltip: 'Show Map',
-              onPressed: () => screenManager.setActiveScreen('map_screen'),
-              child: const Icon(Icons.map),
-            ),
-      body: LayoutStrategyContainer(
-        screenManager: screenManager,
-        telemetry: telemetry,
-      ),
-    );
-  }
-}
-
-class _SimulationControlOverlay extends StatefulWidget {
-  const _SimulationControlOverlay({
-    required this.config,
-    required this.replay,
-    required this.screenManager,
-    required this.replayService,
-    required this.onNext,
-    required this.onReset,
-    this.synthetic,
-  });
-
-  /// Synthetic telemetry source driven by the simulation controls.
-  final SyntheticTelemetrySource? synthetic;
-
-  final MockFlightModeConfig config;
-  final MockFlightReplay replay;
-  final ScreenManagerService screenManager;
-  final FlightReplayService replayService;
-  final VoidCallback onNext;
-  final VoidCallback onReset;
-
-  @override
-  State<_SimulationControlOverlay> createState() =>
-      _SimulationControlOverlayState();
-}
-
-class _SimulationControlOverlayState extends State<_SimulationControlOverlay> {
-  static const _detailTextStyle = TextStyle(
-    fontSize: 8.5,
-    color: Colors.white70,
-  );
-
-  bool _isSessionMinimized = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final frame = widget.replay.currentFrame;
-    final isReplaying = widget.screenManager.isReplayActive;
-
-    return DraggableOverlayContainer(
-      cardKey: const Key('simulation_overlay_card'),
-      semanticsLabel: 'Move simulation overlay',
-      margin: const EdgeInsets.only(top: 56, right: 8, bottom: 4, left: 4),
-      initialAlignment: Alignment.topRight,
-      child: Container(
-        constraints: const BoxConstraints(maxWidth: 360),
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-        decoration: BoxDecoration(
-          color: Colors.blueGrey.shade900.withAlpha(220),
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: isReplaying
-                ? Colors.cyanAccent.withAlpha(140)
-                : Colors.orangeAccent.withAlpha(140),
-            width: 1.2,
-          ),
-          boxShadow: const [
-            BoxShadow(
-              color: Colors.black54,
-              blurRadius: 10,
-              offset: Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.end,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text(
-                    'BrandyFly',
-                    style: TextStyle(
-                      color: Colors.white70,
-                      fontSize: 10,
-                      fontWeight: FontWeight.bold,
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  _ModeChip(
-                    label: isReplaying ? 'REPLAY' : 'SIMULATED',
-                    color: isReplaying
-                        ? Colors.cyanAccent
-                        : Colors.orange,
-                  ),
-                  if (!isReplaying) ...[
-                    IconButton(
-                      icon: const Icon(
-                        Icons.skip_next,
-                        size: 16,
-                        color: Colors.orangeAccent,
-                      ),
-                      padding: const EdgeInsets.all(2),
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Advance scenario',
-                      onPressed: widget.onNext,
-                    ),
-                    const SizedBox(width: 2),
-                    IconButton(
-                      icon: const Icon(
-                        Icons.restart_alt,
-                        size: 16,
-                        color: Colors.white70,
-                      ),
-                      padding: const EdgeInsets.all(2),
-                      constraints: const BoxConstraints(),
-                      tooltip: 'Reset replay',
-                      onPressed: widget.onReset,
-                    ),
-                    const SizedBox(width: 2),
-                    IconButton(
-                      key: Key(
-                        _isSessionMinimized
-                            ? 'btn_expand_mock_session'
-                            : 'btn_minimize_mock_session',
-                      ),
-                      icon: Icon(
-                        _isSessionMinimized
-                            ? Icons.expand_more
-                            : Icons.expand_less,
-                        size: 18,
-                        color: Colors.white70,
-                      ),
-                      padding: EdgeInsets.zero,
-                      constraints: const BoxConstraints(),
-                      tooltip: _isSessionMinimized
-                          ? 'Expand mock flight session'
-                          : 'Minimize mock flight session',
-                      onPressed: () => setState(
-                        () => _isSessionMinimized = !_isSessionMinimized,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
-            if (!isReplaying && !_isSessionMinimized) ...[
-              const SizedBox(height: 4),
-              Container(
-                padding: const EdgeInsets.all(6),
-                decoration: BoxDecoration(
-                  color: Colors.black45,
-                  borderRadius: BorderRadius.circular(6),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      'Mock flight session (${widget.config.sessionLabel})',
-                      style: const TextStyle(
-                        color: Colors.orangeAccent,
-                        fontSize: 10,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      'Fixture: ${widget.config.fixtureVersion}',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      'Seed: ${widget.config.seed}',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      'Clock step: ${widget.config.logicalClockStep.inMilliseconds} ms',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      'Provenance: ${widget.config.provenance}',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      'Session label: ${widget.config.sessionLabel}',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      'Replay hash: ${widget.replay.canonicalReplayHash}',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      'Marker: ${frame.sessionMarker}',
-                      style: _detailTextStyle,
-                    ),
-                    Text(
-                      frame.title,
-                      style: const TextStyle(
-                        fontSize: 8.5,
-                        color: Colors.cyanAccent,
-                        fontWeight: FontWeight.bold,
-                      ),
-                    ),
-                    if (widget.synthetic != null) ...[
-                      const SizedBox(height: 4),
-                      SyntheticFlightControls(source: widget.synthetic!),
-                    ],
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _ModeChip extends StatelessWidget {
-  const _ModeChip({required this.label, required this.color});
-
-  final String label;
-  final Color color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
-      decoration: BoxDecoration(
-        color: color.withAlpha(40),
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: color, width: 1),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(
-          color: color,
-          fontSize: 9,
-          fontWeight: FontWeight.bold,
-        ),
       ),
     );
   }

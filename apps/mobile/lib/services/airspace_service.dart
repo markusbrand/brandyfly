@@ -7,9 +7,11 @@ import '../models/flight_model.dart';
 import 'elevation_service.dart';
 import 'flight_replay_service.dart';
 import 'flight_tracking_service.dart';
+import 'telemetry/active_airspace_telemetry.dart';
 
 /// Proximity alert levels corresponding to aviation safety standards.
 enum AirspaceAlertLevel {
+  unavailable(-1, 'UNAVAILABLE'),
   clear(0, 'CLEAR'),
   advisory(1, 'ADVISORY'),
   warning(2, 'WARNING'),
@@ -91,6 +93,22 @@ class AirspaceProximityState {
   final double forwardIntersectionTimeS;
   final bool willPenetrateGlideSlope;
 
+  static const AirspaceProximityState unavailable = AirspaceProximityState(
+    alertLevel: AirspaceAlertLevel.unavailable,
+    airspaceName: '',
+    airspaceClass: '',
+    horizontalSeparationM: double.nan,
+    verticalSeparationM: double.nan,
+    total3dDistanceM: double.nan,
+    isInsideHorizontal: false,
+    isInsideVertical: false,
+    floorMslM: double.nan,
+    ceilingMslM: double.nan,
+    forwardIntersectionDistanceM: double.nan,
+    forwardIntersectionTimeS: double.nan,
+    willPenetrateGlideSlope: false,
+  );
+
   static const AirspaceProximityState clear = AirspaceProximityState(
     alertLevel: AirspaceAlertLevel.clear,
     airspaceName: '',
@@ -141,6 +159,10 @@ class AirspaceService extends ChangeNotifier {
   final ElevationService? _elevationService;
 
   StreamSubscription<FlightPoint>? _flightTrackingSub;
+  ActiveAirspaceTelemetry? _activeTelemetry;
+  AirspaceTelemetryFrame? _resultFrame;
+  int _lastResultSequence = -1;
+  int _legacyGeneration = 0;
   double _activeQnhHpa = 1013.25;
 
   final List<AirspaceModel> _loadedAirspaces = [];
@@ -173,7 +195,55 @@ class AirspaceService extends ChangeNotifier {
 
   Stream<AirspaceProximityState> get proximityStream =>
       _proximityController.stream;
-  Stream<AirspaceAlertLevel> get alertStream => _alertController.stream;
+  Stream<AirspaceAlertLevel> get alertStream => _alertController.stream.where((level) {
+    if (_activeTelemetry == null) return true;
+    if (level != activeAlertLevel) return false;
+    final frame = _resultFrame;
+    return level == AirspaceAlertLevel.unavailable ||
+        (frame != null && _activeTelemetry!.accepts(frame));
+  });
+
+  /// Replaces the old point evaluators. The production backend is not part of
+  /// this change, so the active path is unavailable until an evaluator submits
+  /// a result for a still-eligible frame.
+  void attachActiveTelemetry(ActiveAirspaceTelemetry telemetry) {
+    _legacyGeneration++;
+    detachFlightTrackingService();
+    detachFlightReplayService();
+    _activeTelemetry?.removeListener(_onActiveTelemetry);
+    _activeTelemetry = telemetry;
+    telemetry.addListener(_onActiveTelemetry);
+    _lastResultSequence = -1;
+    _resultFrame = null;
+    _onActiveTelemetry();
+  }
+
+  void _onActiveTelemetry() {
+    final frame = _resultFrame;
+    if (frame == null || !_activeTelemetry!.accepts(frame)) {
+      _resultFrame = null;
+      _publishProximity(AirspaceProximityState.unavailable);
+    }
+  }
+
+  /// Results must be fenced at publication, not just at evaluation start.
+  bool publishActiveResult(AirspaceTelemetryFrame frame, AirspaceProximityState result) {
+    if (_activeTelemetry?.accepts(frame) != true || frame.sequence <= _lastResultSequence) {
+      return false;
+    }
+    _lastResultSequence = frame.sequence;
+    _resultFrame = frame;
+    _publishProximity(result);
+    return true;
+  }
+
+  void _publishProximity(AirspaceProximityState state) {
+    if (identical(_latestProximity, state)) return;
+    _latestProximity = state;
+    _proximityController.add(state);
+    _alertController.add(state.alertLevel);
+    notifyListeners();
+  }
 
   set activeQnhHpa(double qnh) {
     if (_activeQnhHpa != qnh) {
@@ -267,14 +337,21 @@ class AirspaceService extends ChangeNotifier {
     } catch (_) {}
     _loadedAirspaces.clear();
     _invalidateForwardCache();
-    _latestProximity = AirspaceProximityState.clear;
-    _proximityController.add(AirspaceProximityState.clear);
-    _alertController.add(AirspaceAlertLevel.clear);
-    notifyListeners();
+    _legacyGeneration++;
+    _resultFrame = null;
+    final state = _activeTelemetry == null
+        ? AirspaceProximityState.clear : AirspaceProximityState.unavailable;
+    if (identical(_latestProximity, state)) {
+      notifyListeners(); // Local airspace layers may still have changed.
+    } else {
+      _publishProximity(state);
+    }
   }
 
   /// Evaluates proximity for an incoming telemetry point.
   Future<void> processFlightPoint(FlightPoint point) async {
+    if (_activeTelemetry != null) return;
+    final generation = _legacyGeneration;
     if (_loadedAirspaces.isEmpty) {
       if (_latestProximity != AirspaceProximityState.clear) {
         _latestProximity = AirspaceProximityState.clear;
@@ -311,7 +388,9 @@ class AirspaceService extends ChangeNotifier {
     );
 
     try {
+      if (generation != _legacyGeneration) return;
       var out = await _native.airspaceEvaluate(input);
+      if (generation != _legacyGeneration) return;
 
       // In-memory fallback if platform channel returned clear but we are inside a loaded polygon
       if (out.alertLevel == 0 && _loadedAirspaces.isNotEmpty) {
@@ -709,6 +788,9 @@ DP 48:05:00 N 011:55:00 E
 
   @override
   void dispose() {
+    _legacyGeneration++;
+    _activeTelemetry?.removeListener(_onActiveTelemetry);
+    _activeTelemetry = null;
     detachFlightTrackingService();
     detachFlightReplayService();
     _proximityController.close();

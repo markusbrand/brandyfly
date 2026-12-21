@@ -3,7 +3,8 @@ import 'package:plugin_platform_interface/plugin_platform_interface.dart';
 import 'airspace_models.dart';
 import 'audio_vario_models.dart';
 import 'brandyfly_native_method_channel.dart';
-import 'mock_flight_mode.dart';
+import 'live_accessory.dart';
+import 'live_sensor_event.dart';
 import 'sensor_capability_models.dart';
 
 abstract class BrandyflyNativePlatform extends PlatformInterface {
@@ -27,14 +28,23 @@ abstract class BrandyflyNativePlatform extends PlatformInterface {
     _instance = instance;
   }
 
+  Duration get liveSensorNow => Duration.zero;
+
+  Stream<LiveSensorEvent> liveSensorEvents({required Duration freshness}) =>
+      const Stream.empty();
+
+  Future<bool> openSensorSettings(String target) async => false;
+
+  Stream<LiveAccessoryInventory> liveAccessoryInventory() => Stream.value(
+    const LiveAccessoryInventory(LiveAccessoryStatus.unsupported),
+  );
+
+  Future<void> requestLiveAccessoryAccess() async {}
+  Future<bool> startLiveAccessory(String id, int attemptId) async => false;
+  Future<void> stopLiveAccessory() async {}
+
   Future<String?> getPlatformVersion() {
     throw UnimplementedError('platformVersion() has not been implemented.');
-  }
-
-  Future<void> configureLocalMockFlightMode(MockFlightModeConfig config) {
-    throw UnimplementedError(
-      'configureLocalMockFlightMode() has not been implemented.',
-    );
   }
 
   Future<int?> getMonotonicTimeNanos() {

@@ -25,9 +25,6 @@ import '../test/support/headless_maplibre.dart';
 class _FakeNative extends BrandyflyNative {
   @override
   Future<String?> getPlatformVersion() async => 'IntegrationOS';
-
-  @override
-  Future<void> configureLocalMockFlightMode(MockFlightModeConfig config) async {}
 }
 
 const _sizes = {
@@ -144,14 +141,6 @@ void main() {
 
       await tester.pumpWidget(
         BrandyFlyApp(
-          config: MockFlightModeConfig(
-            enabled: true,
-            fixtureVersion: 'mock-flight-v1',
-            seed: 7,
-            logicalClockStep: const Duration(seconds: 1),
-            startTime: DateTime.parse('2026-08-07T00:00:00Z'),
-            provenance: 'synthetic-anonymized',
-          ),
           native: _FakeNative(),
           storageService: storage,
         ),
@@ -161,9 +150,7 @@ void main() {
       expect(find.byKey(const Key('flight_canvas')), findsOneWidget);
       final manager = _screenManager(tester);
 
-      // The simulation card floats over the top-right of the canvas; collapse
-      // it like a pilot would before using controls placed underneath.
-      await _tapKey(tester, 'btn_minimize_mock_session');
+      expect(find.byKey(const Key('sensor_alert_liner')), findsOneWidget);
 
       // 1. Navigation overlay and screen switching.
       await _openNav(tester);

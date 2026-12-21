@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:brandyfly/domain/thermal_assistant/thermal_assistant_engine.dart';
-import 'package:brandyfly/services/telemetry/synthetic_telemetry_source.dart';
+import '../fixtures/synthetic_telemetry_source.dart';
 import 'package:brandyfly/services/telemetry/telemetry_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -39,7 +39,7 @@ class FlightTrackingService extends ChangeNotifier {
   final _stateController = StreamController<FlightState>.broadcast();
   final _pointController = StreamController<FlightPoint>.broadcast();
   final _flightCompletedController = StreamController<FlightModel>.broadcast();
-  final _varioController = StreamController<double>.broadcast();
+  final _varioController = StreamController<double?>.broadcast();
 
   FlightState get state => _state;
   FlightSettings get settings => _settings;
@@ -54,7 +54,7 @@ class FlightTrackingService extends ChangeNotifier {
   Stream<FlightState> get stateStream => _stateController.stream;
   Stream<FlightPoint> get pointStream => _pointController.stream;
   Stream<FlightModel> get flightCompletedStream => _flightCompletedController.stream;
-  Stream<double> get varioStream => _varioController.stream;
+  Stream<double?> get varioStream => _varioController.stream;
 
   void attachTelemetrySource(ITelemetrySource source) {
     detachTelemetrySource();
@@ -130,10 +130,20 @@ class FlightTrackingService extends ChangeNotifier {
     _finalizeFlight(landingTime);
   }
 
-  void processPoint(FlightPoint point) {
-    if (!_varioController.isClosed) {
-      _varioController.add(point.vario);
-    }
+  /// A barometric sample can drive audio without a recordable position.
+  /// Null explicitly invalidates the current tone.
+  void publishVario(double? climb) {
+    if (!_varioController.isClosed) _varioController.add(climb);
+  }
+
+  /// Gaps must not count towards sustained takeoff or landing conditions.
+  void interruptLivePoints() {
+    _takeoffConditionStartTime = null;
+    _landingConditionStartTime = null;
+  }
+
+  void processPoint(FlightPoint point, {bool publishAudio = true}) {
+    if (publishAudio) publishVario(point.vario);
     switch (_state) {
       case FlightState.groundPreflight:
         _handlePreflightPoint(point);

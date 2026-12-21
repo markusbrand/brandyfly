@@ -4,7 +4,8 @@ import 'package:flutter/services.dart';
 import 'airspace_models.dart';
 import 'audio_vario_models.dart';
 import 'brandyfly_native_platform_interface.dart';
-import 'mock_flight_mode.dart';
+import 'live_accessory.dart';
+import 'live_sensor_event.dart';
 import 'sensor_capability_models.dart';
 
 /// An implementation of [BrandyflyNativePlatform] that uses method channels.
@@ -12,6 +13,77 @@ class MethodChannelBrandyflyNative extends BrandyflyNativePlatform {
   /// The method channel used to interact with the native platform.
   @visibleForTesting
   final methodChannel = const MethodChannel('brandyfly_native');
+
+  static const _liveSensors = EventChannel('brandyfly_native/live_sensors');
+  final _liveClock = Stopwatch()..start();
+
+  @override
+  Duration get liveSensorNow => _liveClock.elapsed;
+
+  @override
+  Stream<LiveSensorEvent> liveSensorEvents({
+    required Duration freshness,
+  }) async* {
+    // Use the time *before* requesting the native clock. Channel latency can
+    // make a sample look older, but cannot make a stale sample look newer.
+    final before = liveSensorNow;
+    int? nanos;
+    try {
+      nanos = await methodChannel.invokeMethod<int>('getLiveSensorClockNanos');
+    } on MissingPluginException {
+      return;
+    }
+    if (nanos == null || nanos < 0) return;
+    final offset = before - Duration(microseconds: nanos ~/ 1000);
+    await for (final payload in _liveSensors.receiveBroadcastStream()) {
+      final event = LiveSensorEvent.decode(payload, offset);
+      if (event != null && event.isFreshAt(liveSensorNow, freshness)) {
+        yield event;
+      }
+    }
+  }
+
+  @override
+  Future<bool> openSensorSettings(String target) async =>
+      await _liveAccessoryCall<bool>('openSensorSettings', {'target': target}) ?? false;
+
+  @override
+  Stream<LiveAccessoryInventory> liveAccessoryInventory() async* {
+    final supported = await _liveAccessoryCall<bool>('supportsLiveAccessories');
+    if (supported != true) {
+      yield const LiveAccessoryInventory(LiveAccessoryStatus.unsupported);
+      return;
+    }
+    const channel = EventChannel('brandyfly_native/accessories');
+    yield* channel.receiveBroadcastStream().map(LiveAccessoryInventory.decode);
+  }
+
+  @override
+  Future<void> requestLiveAccessoryAccess() async {
+    await _liveAccessoryCall<void>('requestLiveAccessoryAccess');
+  }
+
+  @override
+  Future<bool> startLiveAccessory(String id, int attemptId) async =>
+      await _liveAccessoryCall<bool>('startLiveAccessory', {
+        'id': id,
+        'attemptId': attemptId,
+      }) ?? false;
+
+  @override
+  Future<void> stopLiveAccessory() async {
+    await _liveAccessoryCall<void>('stopLiveAccessory');
+  }
+
+  Future<T?> _liveAccessoryCall<T>(String method, [Map<String, Object>? args]) async {
+    try {
+      return await methodChannel.invokeMethod<T>(method, args);
+    } on MissingPluginException {
+      return null;
+    } on PlatformException {
+      return null;
+    }
+  }
 
   @override
   Future<String?> getPlatformVersion() async {
@@ -22,18 +94,6 @@ class MethodChannelBrandyflyNative extends BrandyflyNativePlatform {
       return version;
     } on MissingPluginException {
       return null;
-    }
-  }
-
-  @override
-  Future<void> configureLocalMockFlightMode(MockFlightModeConfig config) async {
-    try {
-      await methodChannel.invokeMethod<void>(
-        'configureLocalMockFlightMode',
-        config.toMap(),
-      );
-    } on MissingPluginException {
-      // Fallback on platforms where native method channel is unhandled
     }
   }
 

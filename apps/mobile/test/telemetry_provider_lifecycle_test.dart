@@ -1,6 +1,6 @@
 import 'package:brandyfly/models/flight_model.dart';
 import 'package:brandyfly/services/flight_tracking_service.dart';
-import 'package:brandyfly/services/telemetry/synthetic_telemetry_source.dart';
+import 'fixtures/synthetic_telemetry_source.dart';
 import 'package:brandyfly/services/telemetry/telemetry_types.dart';
 import 'package:flutter_test/flutter_test.dart';
 

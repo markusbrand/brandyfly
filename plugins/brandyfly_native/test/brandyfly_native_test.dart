@@ -8,12 +8,29 @@ class MockBrandyflyNativePlatform
     with MockPlatformInterfaceMixin
     implements BrandyflyNativePlatform {
   @override
-  Future<String?> getPlatformVersion() => Future.value('42');
+  Duration get liveSensorNow => Duration.zero;
 
   @override
-  Future<void> configureLocalMockFlightMode(MockFlightModeConfig config) async {
-    return;
-  }
+  Stream<LiveSensorEvent> liveSensorEvents({required Duration freshness}) =>
+      const Stream.empty();
+
+  @override
+  Future<bool> openSensorSettings(String target) async => false;
+
+  @override
+  Stream<LiveAccessoryInventory> liveAccessoryInventory() => const Stream.empty();
+
+  @override
+  Future<void> requestLiveAccessoryAccess() async {}
+
+  @override
+  Future<bool> startLiveAccessory(String id, int attemptId) async => false;
+
+  @override
+  Future<void> stopLiveAccessory() async {}
+
+  @override
+  Future<String?> getPlatformVersion() => Future.value('42');
 
   @override
   Future<int?> getMonotonicTimeNanos() => Future.value(1234567890);
@@ -122,26 +139,6 @@ void main() {
     BrandyflyNativePlatform.instance = fakePlatform;
 
     expect(await brandyflyNativePlugin.getPlatformVersion(), '42');
-  });
-
-  test('configureLocalMockFlightMode forwards config to the platform', () async {
-    final config = MockFlightModeConfig(
-      enabled: true,
-      fixtureVersion: 'mock-flight-v1',
-      seed: 7,
-      logicalClockStep: const Duration(milliseconds: 500),
-      startTime: DateTime.parse('2026-08-07T00:00:00Z'),
-      provenance: 'synthetic-anonymized',
-      sessionLabel: 'simulated',
-    );
-    final brandyflyNativePlugin = BrandyflyNative();
-    final fakePlatform = MockBrandyflyNativePlatform();
-    BrandyflyNativePlatform.instance = fakePlatform;
-
-    await expectLater(
-      brandyflyNativePlugin.configureLocalMockFlightMode(config),
-      completes,
-    );
   });
 
   test('getMonotonicTimeNanos returns monotonic timestamp', () async {

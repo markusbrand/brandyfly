@@ -199,15 +199,7 @@ void main() {
       expect(state.warningMessage, contains('Bluetooth vario disconnected'));
     });
 
-    test('suppresses banner during mock flight mode and IGC replay mode', () {
-      final mockState = SensorReadinessEvaluator.evaluate(
-        capabilities: SensorCapabilities.unknown,
-        input: const LiveSensorInput(isMockFlightMode: true),
-        now: now,
-      );
-      expect(mockState.isReady, isFalse);
-      expect(mockState.shouldShowBanner, isFalse);
-
+    test('suppresses banner during recorded replay', () {
       final replayState = SensorReadinessEvaluator.evaluate(
         capabilities: SensorCapabilities.unknown,
         input: const LiveSensorInput(isReplayActive: true),

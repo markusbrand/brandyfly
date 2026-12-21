@@ -4,8 +4,7 @@ import 'package:brandyfly/domain/models/ui_config.dart';
 import 'package:brandyfly/services/flight_replay_service.dart';
 import 'package:brandyfly/services/screen_auto_switch_controller.dart';
 import 'package:brandyfly/services/screen_manager_service.dart';
-import 'package:brandyfly/services/telemetry/synthetic_telemetry_source.dart';
-import 'package:brandyfly/services/telemetry/telemetry_types.dart';
+import '../fixtures/synthetic_telemetry_source.dart';
 import 'package:brandyfly/ui/features/flight_canvas/views/widget_slot.dart';
 import 'package:brandyfly/ui/features/instruments/views/thermal_map_widget.dart';
 import 'package:flutter/material.dart';
@@ -100,7 +99,6 @@ void main() {
     expect(screens.activeScreen.id, 'normal_flight');
     expect(find.byKey(const Key('wind_no_estimate')), findsOneWidget);
     var map = tester.widget<ThermalMapWidget>(find.byType(ThermalMapWidget));
-    expect(map.preview, isFalse);
     expect(map.trackPoints, isEmpty);
 
     // 2. Thermal: auto-switch, live track + core, wind after two turns.

@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 
 import '../data/repositories/telemetry_repository.dart';
 import '../domain/models/sensor_readiness.dart';
+import 'telemetry/live_sensor_session.dart';
 import 'telemetry/telemetry_types.dart';
 
 /// Asynchronous native capability probe function (injectable for tests).
@@ -12,24 +13,24 @@ typedef SensorCapabilityProbe = Future<NativeSensorCapabilities> Function();
 
 /// Evaluates and publishes live flight sensor readiness for the application shell.
 ///
-/// Combines platform hardware/permission capability probes with live
-/// [TelemetryRepository] snapshots and external Bluetooth vario link state.
+/// The live path uses selected sensor inputs with independent freshness. The
+/// legacy snapshot evaluator is retained for isolated legacy provider tests.
 class SensorReadinessService extends ChangeNotifier {
   SensorReadinessService({
     required TelemetryRepository telemetryRepository,
     SensorCapabilityProbe? probeCapabilities,
     BrandyflyNative native = const BrandyflyNative(),
-    bool isMockFlightMode = false,
+    ValueListenable<SelectedLiveSensors>? selectedSensors,
     this.stalenessThreshold =
         SensorReadinessEvaluator.defaultStalenessThreshold,
     DateTime Function()? clock,
     bool enableWatchdog = true,
   })  : _telemetryRepository = telemetryRepository,
+        _selectedSensors = selectedSensors,
         _probeCapabilities =
             probeCapabilities ?? (() => native.getSensorCapabilities()),
         _clock = clock ?? DateTime.now {
     _input = LiveSensorInput(
-      isMockFlightMode: isMockFlightMode,
       isReplayActive: telemetryRepository.isReplayActive,
     );
     _state = SensorReadinessEvaluator.evaluate(
@@ -38,10 +39,15 @@ class SensorReadinessService extends ChangeNotifier {
       now: _clock(),
       stalenessThreshold: stalenessThreshold,
     );
-    _telemetryRepository.telemetry.addListener(_onTelemetryChanged);
     _telemetryRepository.replayActive.addListener(_onReplayChanged);
-    _onTelemetryChanged();
-    if (enableWatchdog) {
+    if (_selectedSensors != null) {
+      _selectedSensors.addListener(_reevaluate);
+      _reevaluate();
+    } else {
+      _telemetryRepository.telemetry.addListener(_onTelemetryChanged);
+      _onTelemetryChanged();
+    }
+    if (enableWatchdog && _selectedSensors == null) {
       _watchdogTimer = Timer.periodic(
         const Duration(seconds: 1),
         (_) => _reevaluate(),
@@ -50,6 +56,7 @@ class SensorReadinessService extends ChangeNotifier {
   }
 
   final TelemetryRepository _telemetryRepository;
+  final ValueListenable<SelectedLiveSensors>? _selectedSensors;
   final SensorCapabilityProbe _probeCapabilities;
   final Duration stalenessThreshold;
   final DateTime Function() _clock;
@@ -59,6 +66,7 @@ class SensorReadinessService extends ChangeNotifier {
   late SensorReadinessState _state;
   Timer? _watchdogTimer;
   bool _disposed = false;
+  int _probeGeneration = 0;
 
   SensorReadinessState get state => _state;
   SensorCapabilities get capabilities => _capabilities;
@@ -66,9 +74,10 @@ class SensorReadinessService extends ChangeNotifier {
   /// Probes device sensor hardware and OS permission capabilities.
   Future<void> refreshCapabilities() async {
     if (_disposed) return;
+    final generation = ++_probeGeneration;
     try {
       final nativeCaps = await _probeCapabilities();
-      if (_disposed) return;
+      if (_disposed || generation != _probeGeneration) return;
       _capabilities = SensorCapabilities(
         hasBarometer: nativeCaps.hasBarometer,
         hasGps: nativeCaps.hasGps,
@@ -110,13 +119,6 @@ class SensorReadinessService extends ChangeNotifier {
     _reevaluate();
   }
 
-  /// Updates whether local mock/synthetic flight simulation mode is active.
-  void setMockFlightMode(bool enabled) {
-    if (_disposed || _input.isMockFlightMode == enabled) return;
-    _input = _input.copyWith(isMockFlightMode: enabled);
-    _reevaluate();
-  }
-
   /// Forces an immediate staleness & readiness check (useful in deterministic tests).
   @visibleForTesting
   void checkReadinessNow() => _reevaluate();
@@ -135,7 +137,7 @@ class SensorReadinessService extends ChangeNotifier {
     final snap = _telemetryRepository.telemetry.value;
     final isReplay = _telemetryRepository.isReplayActive;
 
-    if (isReplay || _input.isMockFlightMode) {
+    if (isReplay) {
       _input = _input.copyWith(isReplayActive: isReplay);
       _reevaluate();
       return;
@@ -193,14 +195,58 @@ class SensorReadinessService extends ChangeNotifier {
     _reevaluate();
   }
 
+  SensorDomainStatus _selectedStatus({
+    required LiveSensorStatus status,
+    required bool reported,
+    required bool isGps,
+  }) {
+    if (_capabilities.isCapabilityKnown &&
+        (status == LiveSensorStatus.unsupported || (!reported && status == LiveSensorStatus.waiting))) {
+      if (isGps) {
+        if (!_capabilities.hasGps) return SensorDomainStatus.hardwareMissing;
+        if (!_capabilities.locationEnabled) return SensorDomainStatus.disabled;
+        if (!_capabilities.locationPermissionGranted) return SensorDomainStatus.permissionDenied;
+      } else if (!_capabilities.hasBarometer) {
+        return SensorDomainStatus.hardwareMissing;
+      }
+    }
+    return switch (status) {
+      LiveSensorStatus.sample => SensorDomainStatus.availableReady,
+      LiveSensorStatus.waiting => SensorDomainStatus.waitingForFix,
+      LiveSensorStatus.missingHardware => SensorDomainStatus.hardwareMissing,
+      LiveSensorStatus.permissionDenied => SensorDomainStatus.permissionDenied,
+      LiveSensorStatus.disabled => SensorDomainStatus.disabled,
+      LiveSensorStatus.stale => SensorDomainStatus.stale,
+      LiveSensorStatus.interrupted || LiveSensorStatus.invalid => SensorDomainStatus.interrupted,
+      LiveSensorStatus.unsupported => SensorDomainStatus.unavailable,
+    };
+  }
+
   void _reevaluate() {
     if (_disposed) return;
-    final next = SensorReadinessEvaluator.evaluate(
-      capabilities: _capabilities,
-      input: _input,
-      now: _clock(),
-      stalenessThreshold: stalenessThreshold,
-    );
+    final selected = _selectedSensors?.value;
+    final next = selected == null
+        ? SensorReadinessEvaluator.evaluate(
+            capabilities: _capabilities,
+            input: _input,
+            now: _clock(),
+            stalenessThreshold: stalenessThreshold,
+          )
+        : SensorReadinessState(
+            barometerStatus: _selectedStatus(
+              status: selected.barometerStatus,
+              reported: selected.barometerReported,
+              isGps: false,
+            ),
+            gpsStatus: _selectedStatus(
+              status: selected.gnssStatus,
+              reported: selected.gnssReported,
+              isGps: true,
+            ),
+            isReplayActive: _input.isReplayActive,
+            externalVarioConnected: selected.fix?.source == LiveSensorSource.accessory ||
+                selected.barometer?.source == LiveSensorSource.accessory,
+          );
     if (next != _state) {
       _state = next;
       notifyListeners();
@@ -211,6 +257,7 @@ class SensorReadinessService extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _watchdogTimer?.cancel();
+    _selectedSensors?.removeListener(_reevaluate);
     _telemetryRepository.telemetry.removeListener(_onTelemetryChanged);
     _telemetryRepository.replayActive.removeListener(_onReplayChanged);
     super.dispose();

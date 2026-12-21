@@ -211,7 +211,9 @@ void main() {
     ) async {
       final manager = _manager([_p('alt', WidgetType.altitude, 0, 0, 2, 2)]);
       await _setView(tester, const Size(400, 800)); // 50x50 -> compact
-      await tester.pumpWidget(_app(manager));
+      final telemetry = ValueNotifier(const CockpitTelemetry(altitude: 1450));
+      addTearDown(telemetry.dispose);
+      await tester.pumpWidget(_app(manager, telemetry: telemetry));
       await tester.pumpAndSettle();
       expect(find.text('ALTITUDE'), findsNothing);
       expect(find.text('m'), findsOneWidget);

@@ -14,6 +14,15 @@
       }
     },
     {
+      "label": "Run on Android emulator (live; use Flights to replay)",
+      "type": "shell",
+      "command": "flutter",
+      "args": ["run", "-d", "${input:androidDevice}"],
+      "options": {
+        "cwd": "${workspaceFolder}/apps/mobile"
+      }
+    },
+    {
       "label": "Run on Linux",
       "type": "shell",
       "command": "${userHome}/.local/flutter/bin/flutter run -d linux",
@@ -21,6 +30,14 @@
         "cwd": "${workspaceFolder}/apps/mobile"
       },
       "inAgents": true
+    }
+  ],
+  "inputs": [
+    {
+      "id": "androidDevice",
+      "type": "promptString",
+      "description": "Device ID from flutter devices",
+      "default": "emulator-5554"
     }
   ]
 }

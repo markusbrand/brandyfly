@@ -10,13 +10,6 @@ enum TelemetrySourceType {
   mock,
 }
 
-/// Flight maneuvers supported by synthetic flight generators.
-enum FlightManeuver {
-  steadyGlide,
-  thermalClimb360,
-  sinkRecovery,
-}
-
 /// A unified immutable snapshot of flight telemetry.
 class TelemetrySnapshot {
   const TelemetrySnapshot({
@@ -106,8 +99,7 @@ class TelemetrySnapshot {
     return {
       'altitude': altitude,
       'speed': speed,
-      'glide': 8.0,
-      'hag': hag ?? (altitude - 800.0).clamp(0.0, 9999.0),
+      'hag': hag,
       'climb': vario,
       'windDir': ?windDirectionDeg,
       'windSpeed': ?windSpeedKmh,
