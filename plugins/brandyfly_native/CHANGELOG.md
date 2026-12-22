@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.6.0](https://github.com/markusbrand/brandyfly/compare/brandyfly_native-v0.5.1...brandyfly_native-v0.6.0) (2026-12-22)
+
+
+### Features
+
+* **mobile,native:** persistent insufficient-sensor alert liner ([#287](https://github.com/markusbrand/brandyfly/issues/287)) ([5b2c2ab](https://github.com/markusbrand/brandyfly/commit/5b2c2ab0856c4ebd3708ada0eafeb423645024b4))
+* **sensors:** live sensor startup and replay-only cockpit ([#292](https://github.com/markusbrand/brandyfly/issues/292)) ([a354add](https://github.com/markusbrand/brandyfly/commit/a354addc0a3c76b2d57eea7cc135359c0eaab0b8))
+
 ## [0.5.1](https://github.com/markusbrand/brandyfly/compare/brandyfly_native-v0.5.0...brandyfly_native-v0.5.1) (2026-11-14)
 
 
