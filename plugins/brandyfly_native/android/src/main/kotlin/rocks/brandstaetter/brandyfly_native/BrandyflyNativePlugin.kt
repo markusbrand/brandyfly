@@ -1,12 +1,22 @@
 package rocks.brandstaetter.brandyfly_native
 
 import android.Manifest
+import android.app.Activity
+import android.app.Application
 import android.bluetooth.BluetoothManager
 import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.hardware.Sensor
 import android.hardware.SensorManager
 import android.location.LocationManager
+import android.os.Bundle
+import android.net.Uri
+import android.provider.Settings
+import io.flutter.embedding.engine.plugins.activity.ActivityAware
+import io.flutter.embedding.engine.plugins.activity.ActivityPluginBinding
+import io.flutter.plugin.common.EventChannel
+import io.flutter.plugin.common.PluginRegistry
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
@@ -18,6 +28,7 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
     private val capabilityProvider: (() -> Map<String, Any>)? = null
 ) :
     FlutterPlugin,
+    ActivityAware,
     MethodCallHandler {
     // The MethodChannel that will the communication between Flutter and native Android
     //
@@ -25,11 +36,86 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
     // when the Flutter Engine is detached from the Activity
     private lateinit var channel: MethodChannel
     private var applicationContext: Context? = null
+    private var phoneSensors: AndroidPhoneSensors? = null
+    private var accessories: AndroidSkyDropAccessories? = null
+    private var accessoryChannel: EventChannel? = null
+    private var liveChannel: EventChannel? = null
+    private var activityBinding: ActivityPluginBinding? = null
+    private val permissions = PluginRegistry.RequestPermissionsResultListener { code, _, _ ->
+        when (code) {
+            AndroidPhoneSensors.LOCATION_REQUEST -> { phoneSensors?.permissionChanged(); true }
+            AndroidSkyDropAccessories.BLUETOOTH_REQUEST -> { accessories?.publishInventory(); true }
+            else -> false
+        }
+    }
+    private val lifecycle = object : Application.ActivityLifecycleCallbacks {
+        override fun onActivityStarted(activity: Activity) {
+            if (activityBinding?.activity === activity) foreground(activity)
+        }
+        override fun onActivityResumed(activity: Activity) {
+            if (activityBinding?.activity === activity) foreground(activity)
+        }
+        override fun onActivityStopped(activity: Activity) {
+            if (activityBinding?.activity === activity) foreground(null)
+        }
+        override fun onActivityPaused(activity: Activity) = Unit
+        override fun onActivityCreated(activity: Activity, state: Bundle?) = Unit
+        override fun onActivitySaveInstanceState(activity: Activity, state: Bundle) = Unit
+        override fun onActivityDestroyed(activity: Activity) = Unit
+    }
+
+    private fun foreground(activity: Activity?) {
+        phoneSensors?.foreground(activity)
+        accessories?.foreground(activity)
+    }
+
+    override fun onAttachedToActivity(binding: ActivityPluginBinding) {
+        activityBinding = binding
+        binding.activity.application.registerActivityLifecycleCallbacks(lifecycle)
+        binding.addRequestPermissionsResultListener(permissions)
+        if (binding.activity.hasWindowFocus()) foreground(binding.activity)
+    }
+
+    override fun onDetachedFromActivity() {
+        activityBinding?.let {
+            it.activity.application.unregisterActivityLifecycleCallbacks(lifecycle)
+            it.removeRequestPermissionsResultListener(permissions)
+        }
+        activityBinding = null
+        foreground(null)
+    }
+
+    override fun onDetachedFromActivityForConfigChanges() = onDetachedFromActivity()
+
+    override fun onReattachedToActivityForConfigChanges(binding: ActivityPluginBinding) =
+        onAttachedToActivity(binding)
 
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         applicationContext = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "brandyfly_native")
         channel.setMethodCallHandler(this)
+        val phone = AndroidPhoneSensors(flutterPluginBinding.applicationContext)
+        phoneSensors = phone
+        val skyDrop = AndroidSkyDropAccessories(flutterPluginBinding.applicationContext)
+        accessories = skyDrop
+        accessoryChannel = EventChannel(flutterPluginBinding.binaryMessenger, "brandyfly_native/accessories").apply {
+            setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) = skyDrop.inventoryListener(events::success)
+                override fun onCancel(arguments: Any?) = skyDrop.inventoryListener(null)
+            })
+        }
+        liveChannel = EventChannel(flutterPluginBinding.binaryMessenger, "brandyfly_native/live_sensors").apply {
+            setStreamHandler(object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink) {
+                    skyDrop.liveListener(events::success)
+                    phone.listen(events::success)
+                }
+                override fun onCancel(arguments: Any?) {
+                    skyDrop.liveListener(null)
+                    phone.listen(null)
+                }
+            })
+        }
     }
 
     private val skydrop1Manager = SkyDrop1TransportManager()
@@ -41,10 +127,32 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
     ) {
         when (call.method) {
             "getPlatformVersion" -> result.success("Android ${android.os.Build.VERSION.RELEASE}")
-            "configureLocalMockFlightMode" -> result.success(null)
             "getMonotonicTimeNanos" -> {
                 result.success(System.nanoTime())
             }
+            "getLiveSensorClockNanos" -> result.success(System.nanoTime())
+            "openSensorSettings" -> {
+                val activity = activityBinding?.activity
+                val intent = when (call.argument<String>("target")) {
+                    "location" -> Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                    "bluetooth" -> Intent(Settings.ACTION_BLUETOOTH_SETTINGS)
+                    else -> Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${activity?.packageName}"))
+                }
+                try {
+                    activity?.startActivity(intent)
+                    result.success(activity != null)
+                } catch (_: android.content.ActivityNotFoundException) {
+                    result.success(false)
+                }
+            }
+            "supportsLiveAccessories" -> result.success(true)
+            "requestLiveAccessoryAccess" -> { accessories?.requestAccess(); result.success(null) }
+            "startLiveAccessory" -> {
+                val id = call.argument<String>("id")
+                val attempt = call.argument<Number>("attemptId")?.toLong()
+                result.success(id != null && attempt != null && attempt >= 0 && accessories?.start(id, attempt) == true)
+            }
+            "stopLiveAccessory" -> { accessories?.stop(); result.success(null) }
             "runNativeBenchmark" -> {
                 val benchmarkMap = runAndroidSensorBenchmark()
                 result.success(benchmarkMap)
@@ -196,6 +304,15 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         audioVarioSynthesizer.stop()
+        onDetachedFromActivity()
+        liveChannel?.setStreamHandler(null)
+        liveChannel = null
+        phoneSensors?.close()
+        phoneSensors = null
+        accessoryChannel?.setStreamHandler(null)
+        accessoryChannel = null
+        accessories?.close()
+        accessories = null
         applicationContext = null
         channel.setMethodCallHandler(null)
     }

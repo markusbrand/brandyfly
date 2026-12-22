@@ -77,12 +77,12 @@ void main() {
 
   group('ValueSelector', () {
     testWidgets('rebuilds only when the selected value changes', (tester) async {
-      final source = ValueNotifier(const CockpitTelemetry());
+      final source = ValueNotifier(const CockpitTelemetry(altitude: 1450));
       var builds = 0;
       await tester.pumpWidget(
-        ValueSelector<CockpitTelemetry, int>(
+        ValueSelector<CockpitTelemetry, int?>(
           listenable: source,
-          select: (t) => t.altitude.round(),
+          select: (t) => t.altitude?.round(),
           builder: (context, v) {
             builds++;
             return Text('$v', textDirection: TextDirection.ltr);

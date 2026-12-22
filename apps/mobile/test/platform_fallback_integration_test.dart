@@ -1,77 +1,90 @@
+import 'package:brandyfly/data/repositories/telemetry_repository.dart';
 import 'package:brandyfly/main.dart';
+import 'package:brandyfly/services/airspace_service.dart';
+import 'package:brandyfly/services/flight_replay_service.dart';
+import 'package:brandyfly/services/flight_storage_service.dart';
+import 'package:brandyfly/services/flight_tracking_service.dart';
+import 'package:brandyfly/services/screen_manager_service.dart';
 import 'package:brandyfly_native/brandyfly_native.dart';
+import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class FakeMissingPluginNative extends BrandyflyNative {
   @override
-  Future<String?> getPlatformVersion() async => throw MissingPluginException(
-        'No implementation found for method getPlatformVersion on channel brandyfly_native',
-      );
-
-  @override
-  Future<void> configureLocalMockFlightMode(
-    MockFlightModeConfig config,
-  ) async => throw MissingPluginException(
-        'No implementation found for method configureLocalMockFlightMode on channel brandyfly_native',
-      );
+  Future<String?> getPlatformVersion() async => throw MissingPluginException();
 }
 
 void main() {
-  setUp(() {
-    SharedPreferences.setMockInitialValues({});
-  });
+  setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  group('Web and Platform Fallback Integration Tests', () {
-    testWidgets('App boots gracefully and falls back to platform defaults when native plugins are absent', (tester) async {
-      await tester.pumpWidget(
-        BrandyFlyApp(
-          config: MockFlightModeConfig(
-            enabled: false,
-            fixtureVersion: 'mock-flight-v1',
-            seed: 7,
-            logicalClockStep: const Duration(seconds: 1),
-            startTime: DateTime.parse('2026-08-07T00:00:00Z'),
-            provenance: 'synthetic-anonymized',
-          ),
-          native: FakeMissingPluginNative(),
-        ),
-      );
-
-      // Settle loading and bootstrap
-      await tester.pump();
-      await tester.pump();
-      await tester.pump();
-
-      // Ensure no unhandled exception crash and dashboard renders
-      expect(find.text('BrandyFly'), findsOneWidget);
-      expect(find.textContaining('Running on: Platform Fallback'), findsOneWidget);
-      expect(find.text('LIVE'), findsOneWidget);
+  testWidgets('without native plugins, startup is live and recorded replay is explicit', (tester) async {
+    final storage = FlightStorageService();
+    final screens = ScreenManagerService();
+    final replay = FlightReplayService();
+    final tracking = FlightTrackingService()..startManualRecording();
+    await tester.runAsync(() async {
+      final asset = await rootBundle.loadString(FlightStorageService.sampleFlightAssetPath);
+      await storage.initializeSampleFlight(assetIgcContent: asset);
     });
 
-    testWidgets('App auto-activates synthetic telemetry mode under simulated / fallback environment', (tester) async {
-      await tester.pumpWidget(
-        BrandyFlyApp(
-          config: MockFlightModeConfig(
-            enabled: true,
-            fixtureVersion: 'mock-flight-v1',
-            seed: 42,
-            logicalClockStep: const Duration(seconds: 1),
-            startTime: DateTime.parse('2026-08-07T00:00:00Z'),
-            provenance: 'synthetic-anonymized',
-          ),
-          native: FakeMissingPluginNative(),
-        ),
-      );
+    await tester.pumpWidget(BrandyFlyApp(
+      native: FakeMissingPluginNative(),
+      screenManager: screens,
+      storageService: storage,
+      replayService: replay,
+      trackingService: tracking,
+    ));
+    await tester.pumpAndSettle();
+    final liner = find.byKey(const Key('sensor_alert_liner'));
+    final hud = find.byKey(const Key('replay_control_overlay_card'));
+    final ctx = tester.element(find.byKey(const Key('flight_canvas')));
+    final telemetry = ctx.read<TelemetryRepository>().telemetry;
+    final airspace = ctx.read<AirspaceService>();
+    expect(find.textContaining('Running on: Platform Fallback'), findsOneWidget);
+    expect(find.text('LIVE'), findsOneWidget);
+    expect(liner, findsOneWidget);
+    expect(hud, findsNothing);
+    expect(replay.flight, isNull);
+    expect(telemetry.value.altitude, isNull);
+    expect(telemetry.value.speed, isNull);
+    expect(telemetry.value.climb, isNull);
+    expect(telemetry.value.pilotPosition, isNull);
+    expect(telemetry.value.history, isEmpty);
+    expect(airspace.loadedAirspaces, isEmpty);
+    expect(airspace.activeAlertLevel, AirspaceAlertLevel.unavailable);
 
-      await tester.pump();
-      await tester.pump();
-      await tester.pump();
+    screens.toggleFlightsScreen(true);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Krippenstein'), findsWidgets);
+    final launch = find.text('Replay Flight').first;
+    await tester.ensureVisible(launch);
+    await tester.tap(launch);
+    await tester.pump();
+    expect(hud, findsOneWidget);
+    expect(liner, findsNothing);
+    expect(telemetry.value.isReplay, isTrue);
+    expect(telemetry.value.altitude, replay.currentPoint!.altitude);
+    await tester.pump(const Duration(seconds: 3));
+    expect(replay.currentIndex, greaterThan(0));
+    expect(telemetry.value.pilotPosition?.latitude, replay.currentPoint!.latitude);
+    expect(telemetry.value.altitude, replay.currentPoint!.altitude);
 
-      expect(find.text('BrandyFly'), findsOneWidget);
-      expect(find.text('SIMULATED'), findsOneWidget);
-      expect(find.textContaining('Mock flight session'), findsOneWidget);
-    });
+    await tester.tap(find.byTooltip('Pause'));
+    await tester.pump();
+    final paused = replay.currentIndex;
+    await tester.pump(const Duration(seconds: 6));
+    expect(replay.currentIndex, paused);
+    expect(liner, findsNothing);
+    await tester.tap(find.byTooltip('Close Replay'));
+    await tester.pump();
+    expect(hud, findsNothing);
+    expect(liner, findsOneWidget);
+    expect(telemetry.value.altitude, isNull);
+    expect(telemetry.value.pilotPosition, isNull);
+    expect(tracking.activeFlightPoints, isEmpty);
+    expect(tester.takeException(), isNull);
   });
 }

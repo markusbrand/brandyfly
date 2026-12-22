@@ -29,7 +29,7 @@ import '../view_models/map_motion_controller.dart';
 /// pilot position.
 ///
 /// The camera follows a display-rate smoothed pilot position
-/// ([MapMotionController]); track, mock airspace and the free-floating pilot
+/// ([MapMotionController]); track, airspace and the free-floating pilot
 /// marker are native MapLibre layers ([MapFlightLayers]) so they stay locked
 /// to the base map. Telemetry can be supplied either as discrete constructor
 /// values or, without rebuilding the widget on every tick, as a [telemetry]
@@ -43,10 +43,10 @@ class MapWidget extends StatefulWidget {
     this.showThermals = true,
     this.showTrack = true,
     this.showContours = true,
-    this.altitudeM = 1450.0,
-    this.speedKmh = 42.5,
-    this.climbRateMs = 1.8,
-    this.headingDeg = 220.0,
+    this.altitudeM,
+    this.speedKmh,
+    this.climbRateMs,
+    this.headingDeg,
     this.altitudeHistory = const [],
     this.initialZoom = 13.5,
     this.pilotPosition,
@@ -77,10 +77,10 @@ class MapWidget extends StatefulWidget {
   final bool showThermals;
   final bool showTrack;
   final bool showContours;
-  final double altitudeM;
-  final double speedKmh;
-  final double climbRateMs;
-  final double headingDeg;
+  final double? altitudeM;
+  final double? speedKmh;
+  final double? climbRateMs;
+  final double? headingDeg;
   final List<double> altitudeHistory;
   final double initialZoom;
   final LatLng? pilotPosition;
@@ -156,7 +156,7 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
   late final MapMotionController _motion;
   final MapFlightLayers _layers = MapFlightLayers();
   final ValueNotifier<MotionFrame?> _frame = ValueNotifier(null);
-  final ValueNotifier<(int, int)> _hud = ValueNotifier((0, 0));
+  final ValueNotifier<(int?, int?)> _hud = ValueNotifier((null, null));
 
   AirspaceService? _airspaceService;
 
@@ -174,17 +174,18 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
 
   ValueListenable<CockpitTelemetry>? _subscribedTelemetry;
   List<FlightPoint>? _lastFlightPoints;
-  LatLng? _mockAnchor;
-  List<FlightPoint> _mockPoints = const [];
 
   // KK7 thermal heatmap state
   ThermalLayerSpec? _thermalSpec;
   Timer? _thermalTimer;
   LatLng? _lastKnownPilot;
   LatLng? _thermalEvalPosition;
+  bool _hadUsableFix = false;
+  bool _centerOnNextFix = true;
+  bool _showingReplay = false;
 
-  // Default Alpine launch reference coordinates (Dachstein / Krippenstein)
-  static const LatLng _defaultPilotPosition = LatLng(47.525, 13.685);
+  // Initial browsing viewport only; never a pilot position.
+  static const LatLng _defaultBrowseCenter = LatLng(47.525, 13.685);
 
   /// Camera center currently presented (tests).
   @visibleForTesting
@@ -205,18 +206,22 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
 
   CockpitTelemetry? get _t => widget.telemetry?.value;
 
-  LatLng? get _rawPilotPosition =>
-      widget.telemetry != null ? _t?.pilotPosition : widget.pilotPosition;
-
-  LatLng get _effectivePilotPosition =>
-      _rawPilotPosition ?? _defaultPilotPosition;
+  LatLng? get _rawPilotPosition {
+    if (_stale) return null;
+    final point = widget.telemetry != null ? _t?.pilotPosition : widget.pilotPosition;
+    if (point == null || !point.latitude.isFinite || !point.longitude.isFinite ||
+        point.latitude.abs() > 90 || point.longitude.abs() > 180) {
+      return null;
+    }
+    return point;
+  }
 
   double get _heading =>
-      widget.telemetry != null ? _t!.effectiveHeading : widget.headingDeg;
+      widget.telemetry != null ? _t!.effectiveHeading : widget.headingDeg ?? 0;
 
-  double get _speed => widget.telemetry != null ? _t!.speed : widget.speedKmh;
+  double? get _speed => widget.telemetry != null ? _t!.speed : widget.speedKmh;
 
-  double get _altitude =>
+  double? get _altitude =>
       widget.telemetry != null ? _t!.altitude : widget.altitudeM;
 
   bool get _stale => widget.telemetry != null && _t!.isStale;
@@ -226,20 +231,7 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
 
   bool get _trackUp => widget.orientation == MapOrientation.trackUp;
 
-  /// Recorded track, or a demo track around the pilot when there is no
-  /// telemetry source (previews, idle canvas). A live source without a
-  /// recorded track (pre-takeoff) shows no track rather than a fake one.
-  List<FlightPoint> get _effectiveFlightPoints {
-    final raw = _rawFlightPoints;
-    if (raw != null && raw.isNotEmpty) return raw;
-    if (widget.telemetry != null && _t!.hasSource) return const [];
-    final p = _effectivePilotPosition;
-    if (_mockAnchor != p) {
-      _mockAnchor = p;
-      _mockPoints = List.unmodifiable(_buildMockFlightPoints(p));
-    }
-    return _mockPoints;
-  }
+  List<FlightPoint> get _effectiveFlightPoints => _rawFlightPoints ?? const [];
 
   @override
   void initState() {
@@ -249,8 +241,8 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
     _mapService = widget.mapService ?? MapLibreMapService();
     _mapService.addListener(_onMapServiceChanged);
     _attachCamera(widget.cameraViewModel);
-    _cameraCenter = _effectivePilotPosition;
-    _cameraBearing = _trackUp ? _heading : 0.0;
+    _cameraCenter = _rawPilotPosition ?? _defaultBrowseCenter;
+    _cameraBearing = _trackUp && _rawPilotPosition != null ? _heading : 0.0;
     _motion = MapMotionController(
       vsync: this,
       onFrame: _applyFrame,
@@ -299,28 +291,48 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
 
   /// Feeds the current telemetry into motion, overlay layers and HUD.
   void _syncInputs() {
-    final pilot = _effectivePilotPosition;
-    final points = _effectiveFlightPoints;
-    // A replaced recorded track list (flight load, replay seek) is a
-    // discontinuity: jump instead of animating across it. Growing tracks keep
-    // their list identity (live recording, replay ticks).
+    final pilot = _rawPilotPosition;
+    final replay = _t?.isReplay ?? false;
+    final modeChanged = _showingReplay != replay;
+    if (modeChanged) {
+      _showingReplay = replay;
+      _centerOnNextFix = true;
+      _lastKnownPilot = null;
+    }
     final raw = _rawFlightPoints;
     final last = _lastFlightPoints;
-    final snap = raw != null && last != null && !identical(last, raw);
+    final seeking = replay && raw != null && last != null && !identical(last, raw);
     _lastFlightPoints = raw;
-    _motion.pushFix(
-      MotionFix(
+    if (pilot == null || modeChanged) {
+      if (_hadUsableFix || _motion.following) _motion.clearFix();
+      _hadUsableFix = false;
+      _frame.value = null;
+      _lastPilotSymbolUpdate = null;
+      _layers.updatePilot(null, 0, visible: false);
+    }
+    if (pilot != null) {
+      final regained = !_hadUsableFix;
+      if (_centerOnNextFix) {
+        _centerOnNextFix = false;
+        if (!_camera.centerLocked) _camera.recenter();
+      }
+      if (regained && _camera.centerLocked) {
+        _motion.recenter(from: _cameraCenter, fromBearing: _cameraBearing, animate: false);
+      } else if (!_camera.centerLocked && _motion.following) {
+        _motion.release();
+      }
+      _hadUsableFix = true;
+      _lastKnownPilot = pilot;
+      _motion.pushFix(MotionFix(
         latitude: pilot.latitude,
         longitude: pilot.longitude,
-        headingDeg: _heading,
+        headingDeg: widget.telemetry == null ? widget.headingDeg : _t?.heading,
         speedKmh: _speed,
-        stale: _stale,
-      ),
-      snap: snap,
-    );
-    _layers.updateTrack(points);
-    _hud.value = (_altitude.round(), _speed.round());
-    if (_rawPilotPosition != null) _lastKnownPilot = _rawPilotPosition;
+        capturedAt: _t?.positionCapturedAt,
+      ), snap: regained || seeking);
+    }
+    _layers.updateTrack(_effectiveFlightPoints);
+    _hud.value = (_altitude?.round(), _speed?.round());
   }
 
   DateTime _now() => (widget.clock ?? DateTime.now)();
@@ -474,7 +486,7 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
     if (!_camera.centerLocked && _motion.following) {
       _motion.release();
     }
-    if (recenterRequested) {
+    if (recenterRequested && _hadUsableFix) {
       _motion.recenter(from: _cameraCenter, fromBearing: _cameraBearing);
     }
 
@@ -483,6 +495,9 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
         // The native camera already shows this zoom.
         _writtenZoom = newZoom;
         _motion.setZoom(newZoom, animate: false);
+      } else if (!_hadUsableFix) {
+        _motion.setZoom(newZoom, animate: false);
+        _writeCamera(_cameraCenter, newZoom, _cameraBearing, _writtenPadding ?? 0.0);
       } else {
         _motion.setZoom(newZoom);
       }
@@ -585,7 +600,11 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
     _mapService.onMapCreated(controller);
     // Force the next frame to (re)write the camera to the new controller.
     _writtenCenter = null;
-    _motion.requestFrame();
+    if (_hadUsableFix) {
+      _motion.requestFrame();
+    } else {
+      _writeCamera(_cameraCenter, _currentZoom, _cameraBearing, _writtenPadding ?? 0.0);
+    }
   }
 
   Future<void> _onStyleLoaded(StyleController style) async {
@@ -1086,10 +1105,11 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
             ],
           ),
           const SizedBox(height: 2),
-          ValueListenableBuilder<(int, int)>(
+          ValueListenableBuilder<(int?, int?)>(
             valueListenable: _hud,
             builder: (context, v, _) => Text(
-              'ALT: ${v.$1}m  SPD: ${v.$2}km/h',
+              'ALT: ${v.$1 == null ? '---' : '${v.$1}m'}  '
+              'SPD: ${v.$2 == null ? '---' : '${v.$2}km/h'}',
               style: const TextStyle(
                 color: Colors.cyanAccent,
                 fontSize: 8,
@@ -1136,41 +1156,6 @@ class MapWidgetState extends State<MapWidget> with TickerProviderStateMixin {
     );
   }
 
-  List<FlightPoint> _buildMockFlightPoints(LatLng p) {
-    final now = DateTime.now();
-    final latSteps = [0.015, 0.010, 0.006, 0.003, 0.001, 0.0];
-    final lngSteps = [0.018, 0.012, 0.008, 0.003, 0.001, 0.0];
-    final varioProfile = [
-      3.2,
-      2.4,
-      1.6,
-      0.8,
-      0.2,
-      -0.3,
-      -0.8,
-      -1.6,
-      -2.4,
-      0.5,
-      1.2,
-      2.8,
-    ];
-
-    final mock = <FlightPoint>[];
-    for (var i = 0; i < latSteps.length; i++) {
-      mock.add(
-        FlightPoint(
-          timestamp: now.subtract(
-            Duration(minutes: (latSteps.length - i - 1) * 1),
-          ),
-          latitude: p.latitude - latSteps[i],
-          longitude: p.longitude - lngSteps[i],
-          altitude: 1450.0 + (i * 12),
-          vario: varioProfile[(i * 3) % varioProfile.length],
-        ),
-      );
-    }
-    return mock;
-  }
 }
 
 /// Paints the glider marker at the camera's pilot anchor (true center in
@@ -1217,7 +1202,7 @@ class PilotMarkerPainter extends CustomPainter {
 
   /// Whether the marker is drawn (hidden while the map is panned; the
   /// native symbol then shows the pilot).
-  bool get visible => frame.value?.following ?? true;
+  bool get visible => frame.value?.following ?? false;
 
   @override
   void paint(Canvas canvas, Size size) {

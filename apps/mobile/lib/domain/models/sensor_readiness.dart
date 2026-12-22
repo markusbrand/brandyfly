@@ -19,7 +19,13 @@ enum SensorDomainStatus {
   disconnected,
 
   /// Previously active readings have exceeded the staleness threshold.
-  stale;
+  stale,
+
+  /// The input became invalid or acquisition was interrupted.
+  interrupted,
+
+  /// The current target does not provide a usable sensor bridge.
+  unavailable;
 
   bool get isReady => this == SensorDomainStatus.availableReady;
 }
@@ -137,7 +143,6 @@ class LiveSensorInput {
     this.lastGpsSampleAt,
     this.isSampleValid = false,
     this.isSampleStale = false,
-    this.isMockFlightMode = false,
     this.isReplayActive = false,
   });
 
@@ -150,7 +155,6 @@ class LiveSensorInput {
   final DateTime? lastGpsSampleAt;
   final bool isSampleValid;
   final bool isSampleStale;
-  final bool isMockFlightMode;
   final bool isReplayActive;
 
   /// Validates that coordinates represent a real GNSS fix rather than null/zero placeholders.
@@ -173,7 +177,6 @@ class LiveSensorInput {
     Object? lastGpsSampleAt = _sentinel,
     bool? isSampleValid,
     bool? isSampleStale,
-    bool? isMockFlightMode,
     bool? isReplayActive,
   }) {
     return LiveSensorInput(
@@ -191,7 +194,6 @@ class LiveSensorInput {
           : lastGpsSampleAt as DateTime?,
       isSampleValid: isSampleValid ?? this.isSampleValid,
       isSampleStale: isSampleStale ?? this.isSampleStale,
-      isMockFlightMode: isMockFlightMode ?? this.isMockFlightMode,
       isReplayActive: isReplayActive ?? this.isReplayActive,
     );
   }
@@ -204,22 +206,19 @@ class SensorReadinessState {
   const SensorReadinessState({
     required this.barometerStatus,
     required this.gpsStatus,
-    this.isMockFlightMode = false,
     this.isReplayActive = false,
     this.externalVarioConnected = false,
   });
 
   final SensorDomainStatus barometerStatus;
   final SensorDomainStatus gpsStatus;
-  final bool isMockFlightMode;
   final bool isReplayActive;
   final bool externalVarioConnected;
 
   bool get isReady => barometerStatus.isReady && gpsStatus.isReady;
 
-  /// Suppress warning liner during intentional simulation or IGC replay.
-  bool get shouldShowBanner =>
-      !isMockFlightMode && !isReplayActive && !isReady;
+  /// Only explicit recorded replay suppresses live sensor warnings.
+  bool get shouldShowBanner => !isReplayActive && !isReady;
 
   List<String> get missingDomains {
     final missing = <String>[];
@@ -244,6 +243,10 @@ class SensorReadinessState {
         return 'Bluetooth vario disconnected';
       case SensorDomainStatus.stale:
         return 'Barometer signal stale';
+      case SensorDomainStatus.interrupted:
+        return 'Barometer/vario interrupted';
+      case SensorDomainStatus.unavailable:
+        return 'Barometer/vario unavailable';
     }
   }
 
@@ -263,6 +266,10 @@ class SensorReadinessState {
         return 'External GPS disconnected';
       case SensorDomainStatus.stale:
         return 'GPS signal stale';
+      case SensorDomainStatus.interrupted:
+        return 'GPS interrupted';
+      case SensorDomainStatus.unavailable:
+        return 'GPS unavailable';
     }
   }
 
@@ -274,16 +281,17 @@ class SensorReadinessState {
     if (!gpsStatus.isReady) issues.add(gpsSummary);
     final issueText = issues.join(' · ');
 
-    final needsExternalVarioHint =
-        barometerStatus == SensorDomainStatus.hardwareMissing ||
-            barometerStatus == SensorDomainStatus.disconnected ||
-            barometerStatus == SensorDomainStatus.waitingForFix ||
-            gpsStatus == SensorDomainStatus.hardwareMissing;
-
-    if (needsExternalVarioHint) {
-      return 'Insufficient sensors: $issueText — Connect a Bluetooth vario or enable device sensors';
+    if (gpsStatus == SensorDomainStatus.disabled) {
+      return 'Insufficient sensors: $issueText — Enable Location Services in system settings';
     }
-    return 'Insufficient sensors: $issueText — Enable device permissions/sensors';
+    if (gpsStatus == SensorDomainStatus.permissionDenied) {
+      return 'Insufficient sensors: $issueText — Allow precise location';
+    }
+    if (barometerStatus == SensorDomainStatus.hardwareMissing ||
+        barometerStatus == SensorDomainStatus.disconnected) {
+      return 'Insufficient sensors: $issueText — Connect a Bluetooth vario';
+    }
+    return 'Insufficient sensors: $issueText';
   }
 
   @override
@@ -292,7 +300,6 @@ class SensorReadinessState {
     return other is SensorReadinessState &&
         other.barometerStatus == barometerStatus &&
         other.gpsStatus == gpsStatus &&
-        other.isMockFlightMode == isMockFlightMode &&
         other.isReplayActive == isReplayActive &&
         other.externalVarioConnected == externalVarioConnected;
   }
@@ -301,7 +308,6 @@ class SensorReadinessState {
   int get hashCode => Object.hash(
         barometerStatus,
         gpsStatus,
-        isMockFlightMode,
         isReplayActive,
         externalVarioConnected,
       );
@@ -335,7 +341,6 @@ class SensorReadinessEvaluator {
     return SensorReadinessState(
       barometerStatus: barometerStatus,
       gpsStatus: gpsStatus,
-      isMockFlightMode: input.isMockFlightMode,
       isReplayActive: input.isReplayActive,
       externalVarioConnected:
           input.externalVarioState == ExternalVarioConnectionState.connected,

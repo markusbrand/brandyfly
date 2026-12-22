@@ -101,19 +101,6 @@ The application SHALL render an interactive vertical cross-section side-cut prof
 - **WHEN** `getForwardAirspaces` is queried on consecutive telemetry ticks where horizontal displacement is $< 25\text{ m}$, heading change is $< 2^\circ$, altitude change is $< 10\text{ m}$, glide ratio change is $< 0.5$, and the loaded airspace set has not changed
 - **THEN** `AirspaceService` SHALL return the cached list of `ForwardAirspaceBlock` instances without re-running polygon ray-marching.
 
-### Requirement: Runtime Telemetry Stream Binding & Proximity Evaluation
-The airspace evaluation subsystem SHALL bind directly to the active flight telemetry stream, evaluating 3D proximity and projected glide slope intersections at a rate between 1 Hz and 2 Hz while maintaining zero UI thread frame drops.
-
-#### Scenario: Periodic proximity evaluation from live telemetry
-- **WHEN** flight telemetry updates are received during active flight or replay
-- **THEN** the system evaluates horizontal and vertical distance to nearby airspaces using active position, barometric altitude, and ground elevation
-- **AND** updates proximity state without blocking the UI isolate.
-
-#### Scenario: Automatic DACH fixture loading in mock flight mode
-- **WHEN** the application starts with `BRANDYFLY_LOCAL_MOCK_FLIGHT_MODE=true`
-- **THEN** the system automatically loads the bundled DACH OpenAir airspace fixture into the spatial index
-- **AND** begins proximity checks along the simulated flight path.
-
 ### Requirement: Audible Airspace Proximity Alerts
 The audio vario subsystem SHALL generate distinct audible alert patterns upon airspace proximity escalation to Level 2 Warning or Level 3 Violation.
 
@@ -124,3 +111,36 @@ The audio vario subsystem SHALL generate distinct audible alert patterns upon ai
 #### Scenario: Violation transition audio cue
 - **WHEN** airspace proximity enters Level 3 Violation
 - **THEN** the audio service emits an urgent, high-priority violation alert tone.
+
+### Requirement: Active telemetry handoff for airspace evaluation
+The cockpit SHALL expose a single selected live or explicit recorded-replay input to airspace evaluation. It SHALL preserve the mode, session and source identity, capture timing and freshness of required inputs, position, barometric altitude and its reference, and the presence of track, groundspeed, and glide inputs. Missing measurements SHALL remain absent. Replay freshness SHALL follow the selected recorded frame, not the live watchdog.
+
+#### Scenario: Airspace receives selected data across a source handover
+- **WHEN** a fallback sensor supplies a usable replacement for a live position or barometric altitude input
+- **THEN** the handoff supplies the selected replacement and its provenance without combining it with an expired reading or inventing a missing measurement.
+
+#### Scenario: Missing position or altitude invalidates evaluation
+- **WHEN** the current mode loses usable position or barometric altitude
+- **THEN** airspace evaluation is unavailable, not clear
+- **AND** no late result from before the loss produces a current warning.
+
+#### Scenario: Replay exit invalidates pending replay results
+- **WHEN** the pilot exits recorded replay with an airspace evaluation still in progress
+- **THEN** the handoff immediately reflects current live inputs
+- **AND** the replay result cannot replace the current live or unavailable state.
+
+#### Scenario: Evaluation backend is unavailable
+- **WHEN** the target cannot run the production evaluator
+- **THEN** the cockpit does not represent that condition as a successful clear evaluation or emit a warning from fabricated data.
+
+### Requirement: Runtime Proximity Evaluation Uses Configured Airspace Data
+The airspace evaluation subsystem SHALL bind directly to the active flight telemetry stream, evaluating 3D proximity and projected glide slope intersections at a rate between 1 Hz and 2 Hz while maintaining zero UI thread frame drops. It SHALL NOT load test airspace data on app startup.
+
+#### Scenario: Periodic proximity evaluation from live telemetry
+- **WHEN** eligible telemetry updates are received during active flight or replay and the production evaluator has configured airspace data
+- **THEN** the system evaluates horizontal and vertical distance to nearby airspaces using active position, barometric altitude, and ground elevation
+- **AND** updates proximity state without blocking the UI isolate.
+
+#### Scenario: Startup does not load test airspace
+- **WHEN** the app opens without configured airspace data, even if an old build invocation supplies the retired mock-flight flag
+- **THEN** the airspace engine does not populate its index with the DACH test fixture.

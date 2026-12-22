@@ -195,29 +195,25 @@ comparing the native projection of the pilot with the screen marker.
 `adb screenrecord` / `screencap`. Use the host-GPU emulator (see above) or a
 real device; numbers from the emulator are indicative only.
 
-## Local mock flight mode
+## Live startup and recorded-flight QA
 
-Run the mobile app with deterministic synthetic flight data and mocked
-interfaces on a development laptop:
+Run a normal build; debug and release both start in live mode:
 
 ```sh
 cd apps/mobile
+flutter devices
 
-# On Android emulator or physical device:
-flutter run -d android --dart-define=BRANDYFLY_LOCAL_MOCK_FLIGHT_MODE=true
+# Android emulator (or substitute the ID of a connected device):
+flutter run -d emulator-5554
 
-# On MacBook / macOS devices (recommended default: clone locally and run in iOS Simulator):
+# macOS: run locally in the iOS Simulator. Use the installed device name.
 xcrun simctl boot "iPhone 17" 2>/dev/null || true
 open "/Applications/Xcode.app/Contents/Applications/DeviceHub.app" && osascript -e 'tell application "DeviceHub" to activate'
-flutter run -d iPhone --dart-define=BRANDYFLY_LOCAL_MOCK_FLIGHT_MODE=true
+flutter run -d "iPhone 17"
 ```
 
-Optional defines:
+1. On a sensorless target, check that the cockpit opens with unavailable readings, not an automatic flight. To exercise missing permissions, deny location at the system prompt and use the liner's **Settings** action.
+2. Open **Flights**, select **Krippenstein - Bad Aussee (Sample)** (bundled) or another local recording, then tap **Replay Flight**. This works offline.
+3. Check that the Replay HUD and recorded readings update, the live sensor liner stays hidden while paused, and closing replay immediately restores current live status.
 
-- `BRANDYFLY_LOCAL_MOCK_FIXTURE_VERSION`
-- `BRANDYFLY_LOCAL_MOCK_SEED`
-- `BRANDYFLY_LOCAL_MOCK_CLOCK_STEP_MS`
-- `BRANDYFLY_LOCAL_MOCK_START_ISO8601`
-- `BRANDYFLY_LOCAL_MOCK_PROVENANCE`
-
-Mock mode is rejected in release builds.
+Procedural sensor inputs used by automated tests are not available in the app.

@@ -8,25 +8,27 @@ import '../thermal_assistant/thermal_assistant_engine.dart';
 /// so that each instrument can subscribe to just the fields it displays.
 class CockpitTelemetry {
   const CockpitTelemetry({
-    this.altitude = 1450.0,
-    this.speed = 42.5,
-    this.glide = 8.4,
-    this.hag = 320.0,
-    this.climb = 1.8,
+    this.altitude,
+    this.speed,
+    this.glide,
+    this.hag,
+    this.climb,
     this.averageClimb,
     this.windDir,
     this.windSpeed,
     this.windStale = false,
     this.latitude,
     this.longitude,
+    this.positionCapturedAt,
     this.heading,
     this.trackPoints,
     this.flightPoints,
-    this.history = defaultHistory,
+    this.history = const [],
     this.isStale = false,
     this.thermal = ThermalAssistantState.idle,
     this.thermalSession,
     this.hasSource = false,
+    this.isReplay = false,
     this.takeoffTime,
     this.flightDuration,
     this.takeoffLocation,
@@ -37,21 +39,13 @@ class CockpitTelemetry {
     this.rtlAltitudeMarginMeters,
   });
 
-  static const List<double> defaultHistory = [
-    1400.0,
-    1410.0,
-    1430.0,
-    1425.0,
-    1450.0,
-  ];
-
   static const Object _sentinel = Object();
 
-  final double altitude;
-  final double speed;
-  final double glide;
+  final double? altitude;
+  final double? speed;
+  final double? glide;
   final double? hag;
-  final double climb;
+  final double? climb;
 
   /// Integrated rolling average climb rate (m/s) over the configured window.
   final double? averageClimb;
@@ -67,6 +61,8 @@ class CockpitTelemetry {
   final bool windStale;
   final double? latitude;
   final double? longitude;
+  /// Monotonic capture time, set only for a selected live fix.
+  final Duration? positionCapturedAt;
 
   /// Track heading (degrees); null when unknown.
   final double? heading;
@@ -81,9 +77,9 @@ class CockpitTelemetry {
   /// Current or last completed thermal circling session statistics.
   final ThermalSessionStats? thermalSession;
 
-  /// True when values come from a live or replay telemetry source; false for
-  /// idle/demo telemetry (instruments may then render labelled previews).
+  /// True when a live or replay source is attached, even if its readings are unavailable.
   final bool hasSource;
+  final bool isReplay;
 
   /// Confirmed takeoff timestamp; null when in pre-flight standby.
   final DateTime? takeoffTime;
@@ -111,7 +107,7 @@ class CockpitTelemetry {
 
   bool get hasWind => windDir != null && windSpeed != null;
 
-  double get effectiveAverageClimb => averageClimb ?? climb;
+  double? get effectiveAverageClimb => averageClimb ?? climb;
 
   ThermalSessionStats? get effectiveThermalSession =>
       thermalSession ?? thermal.session;
@@ -123,8 +119,7 @@ class CockpitTelemetry {
 
   /// Builds a snapshot from the legacy telemetry map format.
   factory CockpitTelemetry.fromMap(Map<String, dynamic> map) {
-    double d(String key, double fallback) =>
-        (map[key] as num?)?.toDouble() ?? fallback;
+    double? d(String key) => (map[key] as num?)?.toDouble();
 
     final rawHistory = map['history'];
     final List<double> history;
@@ -133,7 +128,7 @@ class CockpitTelemetry {
     } else if (rawHistory is List) {
       history = [for (final e in rawHistory) (e as num).toDouble()];
     } else {
-      history = defaultHistory;
+      history = const [];
     }
 
     final rawHag = map['hag'];
@@ -169,11 +164,11 @@ class CockpitTelemetry {
     }
 
     return CockpitTelemetry(
-      altitude: d('altitude', 1450.0),
-      speed: d('speed', 42.5),
-      glide: d('glide', 8.4),
-      hag: map.containsKey('hag') ? hag : 320.0,
-      climb: d('climb', 1.8),
+      altitude: d('altitude'),
+      speed: d('speed'),
+      glide: d('glide'),
+      hag: hag,
+      climb: d('climb'),
       averageClimb: (map['averageClimb'] as num?)?.toDouble(),
       windDir: (map['windDir'] as num?)?.toDouble(),
       windSpeed: (map['windSpeed'] as num?)?.toDouble(),
@@ -216,6 +211,7 @@ class CockpitTelemetry {
     ThermalAssistantState? thermal,
     Object? thermalSession = _sentinel,
     bool? hasSource,
+    bool? isReplay,
     Object? takeoffTime = _sentinel,
     Object? flightDuration = _sentinel,
     Object? takeoffLocation = _sentinel,
@@ -243,6 +239,7 @@ class CockpitTelemetry {
       windStale: windStale ?? this.windStale,
       latitude: latitude ?? this.latitude,
       longitude: longitude ?? this.longitude,
+      positionCapturedAt: positionCapturedAt,
       heading: heading ?? this.heading,
       trackPoints: trackPoints ?? this.trackPoints,
       flightPoints: flightPoints ?? this.flightPoints,
@@ -253,6 +250,7 @@ class CockpitTelemetry {
           ? this.thermalSession
           : (thermalSession as ThermalSessionStats?),
       hasSource: hasSource ?? this.hasSource,
+      isReplay: isReplay ?? this.isReplay,
       takeoffTime: identical(takeoffTime, _sentinel)
           ? this.takeoffTime
           : (takeoffTime as DateTime?),

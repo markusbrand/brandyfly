@@ -7,6 +7,7 @@ class MotionFix {
     required this.longitude,
     this.headingDeg,
     this.speedKmh,
+    this.capturedAt,
     this.stale = false,
   });
 
@@ -20,6 +21,9 @@ class MotionFix {
   /// [MotionSmoother.groundSpeedHoldKmh] the heading is held.
   final double? speedKmh;
 
+  /// Optional time of the original GNSS sample, not the cockpit update.
+  final Duration? capturedAt;
+
   /// Stale or invalid fixes freeze the display instead of moving it.
   final bool stale;
 
@@ -30,11 +34,12 @@ class MotionFix {
       other.longitude == longitude &&
       other.headingDeg == headingDeg &&
       other.speedKmh == speedKmh &&
+      other.capturedAt == capturedAt &&
       other.stale == stale;
 
   @override
   int get hashCode =>
-      Object.hash(latitude, longitude, headingDeg, speedKmh, stale);
+      Object.hash(latitude, longitude, headingDeg, speedKmh, capturedAt, stale);
 }
 
 /// Smoothed pilot state to present at one instant.

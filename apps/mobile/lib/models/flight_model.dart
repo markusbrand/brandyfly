@@ -1,3 +1,5 @@
+import 'package:brandyfly_native/live_sensor_event.dart';
+
 enum FlightState {
   groundPreflight,
   flying,
@@ -18,6 +20,37 @@ enum UploadStatus {
   failed,
 }
 
+/// Measurements explicitly available for consumers that cannot use legacy
+/// replay presentation fallbacks. Old recordings without metadata are not
+/// assumed to contain any particular measurement.
+class RecordedInputs {
+  const RecordedInputs({
+    this.positionValid = false,
+    this.barometricAltitude,
+    this.groundspeedKmh,
+    this.trackDegrees,
+  });
+
+  final bool positionValid;
+  final double? barometricAltitude;
+  final double? groundspeedKmh;
+  final double? trackDegrees;
+
+  Map<String, Object?> toJson() => {
+    'positionValid': positionValid,
+    'barometricAltitude': barometricAltitude,
+    'groundspeedKmh': groundspeedKmh,
+    'trackDegrees': trackDegrees,
+  };
+
+  factory RecordedInputs.fromJson(Map<String, dynamic> json) => RecordedInputs(
+    positionValid: json['positionValid'] == true,
+    barometricAltitude: (json['barometricAltitude'] as num?)?.toDouble(),
+    groundspeedKmh: (json['groundspeedKmh'] as num?)?.toDouble(),
+    trackDegrees: (json['trackDegrees'] as num?)?.toDouble(),
+  );
+}
+
 class FlightPoint {
   const FlightPoint({
     required this.timestamp,
@@ -25,6 +58,9 @@ class FlightPoint {
     required this.longitude,
     required this.altitude,
     this.gnssAltitude,
+    this.altitudeReference,
+    this.altitudeSource,
+    this.recordedInputs,
     this.vario = 0.0,
     this.speed = 0.0,
     this.heading = 0.0,
@@ -36,6 +72,9 @@ class FlightPoint {
   final double longitude;
   final double altitude; // meters MSL (Pressure / Baro or primary)
   final double? gnssAltitude; // meters GNSS
+  final LiveAltitudeReference? altitudeReference;
+  final LiveSensorSource? altitudeSource;
+  final RecordedInputs? recordedInputs;
   final double vario; // m/s
   final double speed; // km/h
   final double heading; // degrees (0-360)
@@ -47,6 +86,9 @@ class FlightPoint {
     'longitude': longitude,
     'altitude': altitude,
     'gnssAltitude': gnssAltitude,
+    if (altitudeReference != null) 'altitudeReference': altitudeReference!.name,
+    if (altitudeSource != null) 'altitudeSource': altitudeSource!.name,
+    if (recordedInputs != null) 'recordedInputs': recordedInputs!.toJson(),
     'vario': vario,
     'speed': speed,
     'heading': heading,
@@ -59,6 +101,13 @@ class FlightPoint {
     longitude: (json['longitude'] as num).toDouble(),
     altitude: (json['altitude'] as num).toDouble(),
     gnssAltitude: (json['gnssAltitude'] as num?)?.toDouble(),
+    altitudeReference: LiveAltitudeReference.values
+        .where((ref) => ref.name == json['altitudeReference']).firstOrNull,
+    altitudeSource: LiveSensorSource.values
+        .where((source) => source.name == json['altitudeSource']).firstOrNull,
+    recordedInputs: json['recordedInputs'] is Map<String, dynamic>
+        ? RecordedInputs.fromJson(json['recordedInputs'] as Map<String, dynamic>)
+        : null,
     vario: (json['vario'] as num?)?.toDouble() ?? 0.0,
     speed: (json['speed'] as num?)?.toDouble() ?? 0.0,
     heading: (json['heading'] as num?)?.toDouble() ?? 0.0,

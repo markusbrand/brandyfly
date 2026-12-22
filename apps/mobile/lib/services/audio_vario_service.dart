@@ -70,7 +70,13 @@ class AudioVarioService extends ChangeNotifier {
   }
 
   /// Ingests a vertical speed telemetry update (m/s) and modulates audio output.
-  void processVario(double varioMps) {
+  void processVario(double? varioMps) {
+    if (varioMps == null) {
+      _watchdogTimer?.cancel();
+      _watchdogTimer = null;
+      _onWatchdogTimeout();
+      return;
+    }
     if (!_isRunning) return;
 
     _resetWatchdog();

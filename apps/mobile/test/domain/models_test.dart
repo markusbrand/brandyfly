@@ -176,7 +176,7 @@ void main() {
   });
 
   group('CockpitTelemetry', () {
-    test('fromMap parses legacy telemetry map with defaults', () {
+    test('fromMap parses legacy telemetry without default measurements', () {
       final t = CockpitTelemetry.fromMap({
         'altitude': 1000,
         'climb': -2.5,
@@ -186,7 +186,7 @@ void main() {
       });
       expect(t.altitude, 1000.0);
       expect(t.climb, -2.5);
-      expect(t.speed, 42.5);
+      expect(t.speed, isNull);
       expect(t.history, [1.0, 2.0, 3.0]);
       expect(t.pilotPosition, isNotNull);
       expect(t.effectiveHeading, 0.0);

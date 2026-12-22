@@ -83,18 +83,7 @@ class FlightReplayService extends ChangeNotifier {
   Map<String, dynamic> get currentTelemetry {
     final pt = currentPoint;
     if (pt == null) {
-      return {
-        'altitude': 1250.0,
-        'speed': 38.0,
-        'glide': 7.5,
-        'hag': 280.0,
-        'climb': 1.2,
-        'latitude': 47.5246,
-        'longitude': 13.6917,
-        'heading': 0.0,
-        'trackPoints': const <LatLng>[],
-        'history': <double>[1250.0],
-      };
+      return const {};
     }
 
     final track = _trackSnapshot;
@@ -103,8 +92,9 @@ class FlightReplayService extends ChangeNotifier {
     return {
       'altitude': pt.altitude,
       'speed': pt.speed,
-      'glide': 8.0,
-      'hag': pt.hag ?? (pt.altitude - 800.0).clamp(0.0, 9999.0),
+      'glide': pt.speed >= 5 && pt.vario < -0.05
+          ? (pt.speed / 3.6 / -pt.vario).clamp(0.5, 50.0) : null,
+      'hag': pt.hag,
       'climb': pt.vario,
       'latitude': pt.latitude,
       'longitude': pt.longitude,

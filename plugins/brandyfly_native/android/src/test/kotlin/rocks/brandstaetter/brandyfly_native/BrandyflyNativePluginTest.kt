@@ -26,23 +26,6 @@ internal class BrandyflyNativePluginTest {
     }
 
     @Test
-    fun onMethodCall_configureLocalMockFlightMode_returnsSuccess() {
-        val plugin = BrandyflyNativePlugin()
-
-        val call = MethodCall(
-            "configureLocalMockFlightMode",
-            mapOf(
-                "enabled" to true,
-                "fixtureVersion" to "mock-flight-v1",
-            )
-        )
-        val mockResult: MethodChannel.Result = Mockito.mock(MethodChannel.Result::class.java)
-        plugin.onMethodCall(call, mockResult)
-
-        Mockito.verify(mockResult).success(null)
-    }
-
-    @Test
     fun onMethodCall_getMonotonicTimeNanos_returnsPositiveTime() {
         val plugin = BrandyflyNativePlugin()
         val call = MethodCall("getMonotonicTimeNanos", null)

@@ -19,27 +19,27 @@ The application SHALL render OpenStreetMap vector tiles from valid locally store
 
 #### Scenario: Loopback HTTP tile server compatibility
 - **WHEN** the MapLibre Native engine loads local PMTiles vector tiles on Android or iOS
-- **THEN** tiles are resolved via an internal loopback HTTP server (`127.0.0.1`) serving tile payloads directly from local archives or cached proxy storage without requiring custom native URI scheme support, permitted by platform network security configurations on both Android and iOS
+- **THEN** the tiles are resolved via an internal loopback HTTP server (`127.0.0.1`) serving tile payloads directly from local sources or cached proxy storage without requiring custom native URI schemes, permitted by platform network security configurations on both Android and iOS
 
 #### Scenario: Restrictive loopback CORS policy
 - **WHEN** an HTTP client queries the local loopback tile server health or tile endpoints
-- **THEN** the server responses omit wildcard `Access-Control-Allow-Origin` headers to protect local tile assets from cross-origin browser extraction
+- **THEN** responses omit wildcard `Access-Control-Allow-Origin` headers to protect local tile assets from cross-origin browser extraction
 
 #### Scenario: Development simulation vector fallback
-- **WHEN** the application runs in local mock flight mode or development testing without a downloaded regional archive
-- **THEN** vector tile requests gracefully fall back to an active open vector tile endpoint (OpenFreeMap snapshot) or bundled overview data, caching downloaded tiles locally so OpenStreetMap features render visibly on simulation displays
+- **WHEN** a development build runs without a downloaded regional archive, whether live or replaying a recording
+- **THEN** the map can fall back to an active open vector tile endpoint or bundled overview data, caching downloaded tiles locally
 
 #### Scenario: No local PMTiles available (fallback)
 - **WHEN** no downloaded region covers the pilot's current GPS coordinates
-- **THEN** the map renders from the bundled low-zoom global overview PMTiles or online proxy cache and displays a visual indicator distinguishing whether an online preview or pure overview fallback without data is active
+- **THEN** the map renders from bundled low-zoom global overview PMTiles or online proxy cache and indicates whether an online preview or pure overview fallback is active
 
 #### Scenario: Cached online tile reuse
-- **WHEN** a vector tile has previously been fetched via online fallback and is requested again while offline or without regional PMTiles
-- **THEN** the embedded tile server serves the cached tile from local disk storage without issuing duplicate network requests
+- **WHEN** a vector tile previously fetched via online fallback is requested again while offline or without regional PMTiles
+- **THEN** the embedded tile server serves the cached tile from local disk without issuing duplicate network requests
 
 #### Scenario: Disconnected fallback failure handling
 - **WHEN** no regional PMTiles exist for the current coordinates and the device is disconnected from cellular or Wi-Fi networks
-- **THEN** tile requests timeout in no more than 3 seconds, return HTTP 204 No Content, and the map displays the fallback overview tint without throwing unhandled exceptions or disrupting telemetry rendering
+- **THEN** tile requests time out in no more than 3 seconds, return HTTP 204 No Content, and the map displays the fallback overview tint without throwing unhandled exceptions or disrupting telemetry rendering
 
 #### Scenario: Multiple overlapping regions
 - **WHEN** multiple downloaded regions overlap at the pilot's location
@@ -51,22 +51,22 @@ The application SHALL render OpenStreetMap vector tiles from valid locally store
 
 #### Scenario: Android release build R8 code shrinking compatibility
 - **WHEN** the Android application is compiled in release mode (`flutter build apk --release`) with R8 minification and shrinking active
-- **THEN** ProGuard/R8 keep rules preserve all JNI-bridged Flutter platform view interfaces (`io.flutter.plugin.platform.**`, `io.flutter.embedding.engine.plugins.**`, `io.flutter.plugin.common.**`) and MapLibre native bridge classes (`com.github.josxha.maplibre.**`, `org.maplibre.**`), allowing the MapLibre platform view to mount and render vector and terrain tiles without throwing `NullPointerException` or `ClassNotFoundException`
+- **THEN** ProGuard/R8 keep rules preserve all JNI-bridged Flutter platform view interfaces (`io.flutter.plugin.platform.**`, `io.flutter.plugin.common.**`) and MapLibre surface classes (`org.maplibre.**`, `org.maplibre.android.**`) so the native view initializes without `NoClassDefFoundError` or `NoSuchMethodError`
 
 ### Requirement: Hillshade terrain relief rendering
-The application SHALL render hillshade terrain relief from Copernicus GLO-30 terrain-RGB raster DEM tiles stored in local PMTiles archives or cached loopback DEM proxy storage.
+The application SHALL render hillshade terrain relief from Copernicus GLO-30 terrain-RGB raster DEM tiles stored in custom PMTiles archives or cached loopback DEM proxy storage.
 
 #### Scenario: Hillshade from local DEM
-- **WHEN** a terrain PMTiles archive is present for the current map viewport
-- **THEN** MapLibre renders a hillshade layer (illumination from NW 315 degrees, exaggeration factor 1.5) beneath the vector map layers, making mountain ridges, valleys, and cols visually distinct
+- **WHEN** a local terrain PMTiles archive is present for the active region
+- **THEN** the map renders hillshade from that archive with the configured terrain style.
 
 #### Scenario: No terrain data available
 - **WHEN** no terrain PMTiles archive covers the current viewport and no online proxy connection is available
 - **THEN** the map renders without hillshade (flat background tint) without errors or blank areas
 
 #### Scenario: Hillshade development simulation fallback
-- **WHEN** the application runs in local mock flight mode or development without downloaded regional terrain archives
-- **THEN** terrain tile requests to the embedded loopback tile server resolve from cached online raster DEM sources or an upstream terrarium endpoint, rendering visible hillshade relief in development environments
+- **WHEN** a development build runs without downloaded regional terrain archives, whether live or replaying a recording
+- **THEN** terrain tile requests resolve from cached online raster DEM sources or an upstream terrarium endpoint, rendering visible hillshade relief when available.
 
 ### Requirement: Alpine Relief map style
 The application SHALL render maps using a custom "Alpine Relief" MapLibre style conforming to the OpenMapTiles v3 schema. The style MUST use a compatible glyphs endpoint and explicit fallback font families (`Noto Sans Bold`, `Noto Sans Regular`) to ensure reliable Android text rendering across GPUs. The style SHALL prioritize terrain relief by rendering hillshade without obscuring landcover or landuse polygons.

@@ -1,7 +1,10 @@
 import 'dart:async';
 import 'dart:math' as math;
-import 'telemetry_source.dart';
-import 'telemetry_types.dart';
+import 'package:brandyfly/services/telemetry/telemetry_source.dart';
+import 'package:brandyfly/services/telemetry/telemetry_types.dart';
+
+/// Test-only maneuvers for deterministic flight inputs.
+enum FlightManeuver { steadyGlide, thermalClimb360, sinkRecovery }
 
 /// Procedural synthetic flight telemetry source generating standard paragliding flight phases.
 class SyntheticTelemetrySource implements ITelemetrySource {

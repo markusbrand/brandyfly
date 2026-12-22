@@ -85,15 +85,6 @@ void main() {
       expect(find.byKey(const Key('thermal_map_preview_label')), findsNothing);
     });
 
-    testWidgets('preview renders a labelled demo track', (tester) async {
-      await tester.pumpWidget(_host(const ThermalMapWidget(preview: true)));
-      expect(_paintedCircles(tester), greaterThan(_rangeRings + 10));
-      expect(
-        find.byKey(const Key('thermal_map_preview_label')),
-        findsOneWidget,
-      );
-      expect(find.text('PREVIEW'), findsOneWidget);
-    });
   });
 
   group('FlightWidgetContent thermal map wiring', () {
@@ -127,6 +118,9 @@ void main() {
         tester,
         const CockpitTelemetry(
           heading: 95,
+          altitude: 1450,
+          speed: 35,
+          climb: 1.2,
           windDir: 270,
           windSpeed: 15,
           latitude: 47,
@@ -136,7 +130,6 @@ void main() {
       );
       expect(w.headingDeg, 95);
       expect(w.windDirDeg, 270);
-      expect(w.preview, isFalse);
     });
 
     testWidgets('projects engine track relative to the pilot', (tester) async {
@@ -158,6 +151,9 @@ void main() {
         tester,
         CockpitTelemetry(
           heading: 10,
+          altitude: 1450,
+          speed: 35,
+          climb: 1.2,
           latitude: 47,
           longitude: 13,
           hasSource: true,
@@ -171,9 +167,14 @@ void main() {
       expect(w.referenceTime, t0);
     });
 
-    testWidgets('no source -> preview', (tester) async {
-      final w = await pumpWith(tester, const CockpitTelemetry());
-      expect(w.preview, isTrue);
+    testWidgets('no source shows unavailable instead of a generated track', (tester) async {
+      await tester.pumpWidget(_host(FlightWidgetContent(
+        model: model,
+        telemetry: ValueNotifier(const CockpitTelemetry()),
+        tier: SizeTier.regular,
+      )));
+      expect(find.text('Thermal data unavailable'), findsOneWidget);
+      expect(find.byType(ThermalMapWidget), findsNothing);
     });
   });
 

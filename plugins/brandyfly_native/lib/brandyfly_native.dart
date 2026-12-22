@@ -1,28 +1,44 @@
 import 'airspace_models.dart';
 import 'audio_vario_models.dart';
 import 'brandyfly_native_platform_interface.dart';
-import 'mock_flight_mode.dart';
+import 'live_accessory.dart';
+import 'live_sensor_event.dart';
 import 'sensor_capability_models.dart';
 
 export 'airspace_models.dart';
 export 'audio_vario_models.dart';
-export 'mock_flight_mode.dart';
+export 'live_accessory.dart';
+export 'live_sensor_event.dart';
 export 'sensor_capability_models.dart';
 export 'skydrop1_models.dart';
 
 class BrandyflyNative {
   const BrandyflyNative();
 
+  Duration get liveSensorNow => BrandyflyNativePlatform.instance.liveSensorNow;
+
+  /// Open one foreground subscription and fan out selected values downstream.
+  Stream<LiveSensorEvent> liveSensorEvents({
+    Duration freshness = const Duration(seconds: 5),
+  }) => BrandyflyNativePlatform.instance.liveSensorEvents(freshness: freshness);
+
+  Future<bool> openSensorSettings({String target = 'app'}) =>
+      BrandyflyNativePlatform.instance.openSensorSettings(target);
+
+  Stream<LiveAccessoryInventory> liveAccessoryInventory() =>
+      BrandyflyNativePlatform.instance.liveAccessoryInventory();
+
+  Future<void> requestLiveAccessoryAccess() =>
+      BrandyflyNativePlatform.instance.requestLiveAccessoryAccess();
+
+  Future<bool> startLiveAccessory(String id, int attemptId) =>
+      BrandyflyNativePlatform.instance.startLiveAccessory(id, attemptId);
+
+  Future<void> stopLiveAccessory() =>
+      BrandyflyNativePlatform.instance.stopLiveAccessory();
+
   Future<String?> getPlatformVersion() {
     return BrandyflyNativePlatform.instance.getPlatformVersion();
-  }
-
-  Future<void> configureLocalMockFlightMode(
-    MockFlightModeConfig config,
-  ) {
-    return BrandyflyNativePlatform.instance.configureLocalMockFlightMode(
-      config,
-    );
   }
 
   Future<int?> getMonotonicTimeNanos() {

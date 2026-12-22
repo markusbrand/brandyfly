@@ -6,6 +6,8 @@ import '../../services/flight_tracking_service.dart';
 import '../../services/region_manager_service.dart';
 import '../../services/screen_manager_service.dart';
 import '../../services/thermal_prefetch_service.dart';
+import '../../services/telemetry/live_sensor_session.dart';
+import 'live_accessory_settings.dart';
 import '../../services/xcontest_upload_service.dart';
 import 'region_manager_screen.dart';
 import 'thermal_map_data_panel.dart';
@@ -19,6 +21,7 @@ class UISettingsPanel extends StatefulWidget {
     this.thermalPrefetchService,
     this.regionManagerService,
     this.audioVarioService,
+    this.liveSensors,
   });
 
   final ScreenManagerService screenManager;
@@ -33,6 +36,7 @@ class UISettingsPanel extends StatefulWidget {
 
   /// Acoustic vario sound synthesis service.
   final AudioVarioService? audioVarioService;
+  final LiveSensorSession? liveSensors;
 
   @override
   State<UISettingsPanel> createState() => _UISettingsPanelState();
@@ -91,6 +95,7 @@ class _UISettingsPanelState extends State<UISettingsPanel> {
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
+          if (widget.liveSensors case final session?) LiveAccessorySettings(session: session),
           ..._buildShellAndNavSection(cfg),
           const Divider(color: Colors.white24, height: 32),
           ..._buildScreenManagementSection(cfg),
@@ -398,6 +403,7 @@ class _UISettingsPanelState extends State<UISettingsPanel> {
               child: SingleChildScrollView(
                 child: Column(
                   children: [
+                    if (widget.liveSensors case final session?) LiveAccessorySettings(session: session),
                     _buildEnumSelector<NavBarStyle>(
                       title: 'Navigation Bar Style',
                       currentValue: cfg.navBarStyle,
@@ -454,6 +460,7 @@ class _UISettingsPanelState extends State<UISettingsPanel> {
         mainAxisSpacing: 16,
         crossAxisSpacing: 16,
         children: [
+          if (widget.liveSensors case final session?) LiveAccessorySettings(session: session),
           _buildCardItem<NavBarStyle>(
             'Nav Bar',
             cfg.navBarStyle,

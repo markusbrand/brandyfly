@@ -193,7 +193,7 @@ void main() {
       await pumpEventQueue();
       expect(repo.telemetry.value.altitude, 1234);
       repo.detachSource();
-      expect(repo.telemetry.value.altitude, 1450.0);
+      expect(repo.telemetry.value.altitude, isNull);
       await controller.close();
       repo.dispose();
       replay.dispose();

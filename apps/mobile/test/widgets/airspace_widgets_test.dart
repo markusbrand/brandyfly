@@ -215,6 +215,7 @@ void main() {
           altitude: 1650.0,
           speed: 40.0,
           glide: 8.2,
+          hag: 320,
           heading: 120.0,
           latitude: 47.53,
           longitude: 13.68,

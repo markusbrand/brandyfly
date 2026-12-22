@@ -163,12 +163,15 @@ class IGCParserService {
       final validityChar = line.substring(24, 25).toUpperCase();
       final isValidFix = validityChar == 'A';
 
-      final pressAlt = _parseAltitude(line.substring(25, 30)) ?? 0.0;
-      final gnssAlt = _parseAltitude(line.substring(30, 35)) ?? pressAlt;
+      final pressureField = line.substring(25, 30);
+      final pressAlt = _parseAltitude(pressureField);
+      final gnssAlt = _parseAltitude(line.substring(30, 35)) ?? pressAlt ?? 0.0;
 
       double vario = 0.0;
       double speed = 0.0;
       double heading = 0.0;
+      double? recordedSpeed;
+      double? recordedTrack;
 
       final extMap = extensions ?? const {};
 
@@ -199,14 +202,20 @@ class IGCParserService {
         final ext = extMap['GSP']!;
         if (line.length >= ext.end) {
           final rawS = double.tryParse(line.substring(ext.start - 1, ext.end));
-          if (rawS != null) speed = rawS; // km/h
+          if (rawS != null && rawS.isFinite && rawS >= 0) {
+            speed = rawS;
+            recordedSpeed = rawS;
+          }
         }
       }
       if (extMap.containsKey('HDT')) {
         final ext = extMap['HDT']!;
         if (line.length >= ext.end) {
           final rawH = double.tryParse(line.substring(ext.start - 1, ext.end));
-          if (rawH != null) heading = rawH;
+          if (rawH != null && rawH.isFinite && rawH >= 0 && rawH <= 360) {
+            heading = rawH;
+            recordedTrack = rawH;
+          }
         }
       }
 
@@ -215,7 +224,7 @@ class IGCParserService {
         final dtSec = timestamp.difference(previousPoint.timestamp).inMilliseconds / 1000.0;
         if (dtSec > 0) {
           if (!hasExplicitVario) {
-            vario = (pressAlt - previousPoint.altitude) / dtSec;
+            vario = ((pressAlt ?? 0.0) - previousPoint.altitude) / dtSec;
           }
           if (speed == 0.0) {
             final distKm = calculateDistanceKm(
@@ -241,8 +250,16 @@ class IGCParserService {
         timestamp: timestamp,
         latitude: latitude,
         longitude: longitude,
-        pressureAltitude: pressAlt,
+        pressureAltitude: pressAlt ?? 0.0,
         gnssAltitude: gnssAlt,
+        recordedInputs: RecordedInputs(
+          positionValid: isValidFix,
+          // Some loggers write five zeros for missing pressure altitude. The
+          // replay display remains unchanged, but don't assume it was measured.
+          barometricAltitude: pressureField == '00000' ? null : pressAlt,
+          groundspeedKmh: recordedSpeed,
+          trackDegrees: recordedTrack,
+        ),
         isValidFix: isValidFix,
         validityChar: validityChar,
         vario: double.parse(vario.toStringAsFixed(2)),
@@ -417,6 +434,7 @@ class ParsedIGCBRecord {
     required this.vario,
     required this.speed,
     required this.heading,
+    this.recordedInputs,
   });
 
   final DateTime timestamp;
@@ -429,6 +447,7 @@ class ParsedIGCBRecord {
   final double vario;
   final double speed;
   final double heading;
+  final RecordedInputs? recordedInputs;
 
   FlightPoint toFlightPoint() {
     return FlightPoint(
@@ -437,6 +456,7 @@ class ParsedIGCBRecord {
       longitude: longitude,
       altitude: pressureAltitude,
       gnssAltitude: gnssAltitude,
+      recordedInputs: recordedInputs,
       vario: vario,
       speed: speed,
       heading: heading,

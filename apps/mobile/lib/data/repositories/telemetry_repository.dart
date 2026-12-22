@@ -12,8 +12,10 @@ import '../../models/lat_lng.dart';
 import '../../services/elevation_service.dart';
 import '../../services/flight_replay_service.dart';
 import '../../services/flight_tracking_service.dart';
+import '../../services/telemetry/live_sensor_session.dart';
 import '../../services/telemetry/telemetry_source.dart';
 import '../../services/telemetry/telemetry_types.dart';
+import 'live_cockpit_feed.dart';
 import 'replay_thermal_tracker.dart';
 
 /// Converts the app's telemetry sources (replay, attached live/synthetic
@@ -45,6 +47,9 @@ class TelemetryRepository {
   final ValueNotifier<CockpitTelemetry> _telemetry;
 
   StreamSubscription<TelemetrySnapshot>? _sourceSub;
+  ValueListenable<SelectedLiveSensors>? _selectedSensors;
+  LiveCockpitFeed? _liveFeed;
+  bool _routingLiveSensors = false;
   CockpitTelemetry? _liveSample;
   final List<double> _liveHistory = [];
   List<double> _liveHistorySnapshot = const [];
@@ -69,7 +74,7 @@ class TelemetryRepository {
 
   /// Latest thermal assistant state (exposed for screen auto-switching).
   ThermalAssistantState get thermalState =>
-      _replayActive ? _replayThermal.state : _thermalEngine.state;
+      _replayActive ? _replayThermal.state : _liveFeed?.thermal.state ?? _thermalEngine.state;
 
   /// Altitude history is sampled at most once per [historyInterval] so a
   /// 10-50 Hz source does not allocate a new history list on every tick.
@@ -97,6 +102,7 @@ class TelemetryRepository {
   void setReplayActive(bool active) {
     if (_replayActive == active) return;
     _replayActive = active;
+    _liveFeed?.setReplayActive(active);
     _replayActiveNotifier.value = active;
     if (active) {
       _onReplayChanged();
@@ -105,8 +111,45 @@ class TelemetryRepository {
     }
   }
 
+  void attachLiveSensors(ValueListenable<SelectedLiveSensors> selected, Duration now) {
+    detachSource();
+    _selectedSensors = selected;
+    _liveFeed = LiveCockpitFeed(
+      epoch: DateTime.now().subtract(now),
+      tracking: _trackingService,
+      cachedElevation: elevationService?.getCachedElevation,
+      loadElevation: elevationService?.getElevation,
+      historyLength: historyLength,
+      publish: (sample) {
+        _liveSample = sample;
+        if (!_replayActive) _emitLiveOrIdle();
+      },
+    )..setReplayActive(_replayActive);
+    selected.addListener(_onLiveSensorsChanged);
+    _onLiveSensorsChanged();
+  }
+
+  void _onLiveSensorsChanged() {
+    final sensors = _selectedSensors!.value;
+    _latestPressureHpa = sensors.barometer?.pressureHpa;
+    _routingLiveSensors = true;
+    try {
+      _liveFeed!.accept(sensors);
+    } finally {
+      _routingLiveSensors = false;
+    }
+  }
+
+  void _detachLiveSensors() {
+    _selectedSensors?.removeListener(_onLiveSensorsChanged);
+    _selectedSensors = null;
+    _liveFeed?.dispose();
+    _liveFeed = null;
+  }
+
   /// Uses [source] (synthetic, BLE, internal sensors) for live telemetry.
   void attachSource(ITelemetrySource source) {
+    _detachLiveSensors();
     _sourceSub?.cancel();
     TelemetrySourceType? sourceType;
     try {
@@ -122,6 +165,7 @@ class TelemetryRepository {
   }
 
   void detachSource() {
+    _detachLiveSensors();
     _sourceSub?.cancel();
     _sourceSub = null;
     _attachedSourceType = null;
@@ -253,10 +297,11 @@ class TelemetryRepository {
       takeoffAltitude = null;
     }
 
+    final glide = _glideAverager.calculateGlide(fallbackGlide: _idle.glide ?? double.nan);
     _liveSample = CockpitTelemetry(
       altitude: s.altitude,
       speed: s.speed,
-      glide: _glideAverager.calculateGlide(fallbackGlide: _idle.glide),
+      glide: glide.isFinite ? glide : null,
       hag: hag,
       climb: s.vario,
       averageClimb: _climbAverager.calculateAverage(),
@@ -285,13 +330,16 @@ class TelemetryRepository {
 
   void _onReplayChanged() {
     if (_disposed || !_replayActive) return;
-    final base = CockpitTelemetry.fromMap(_replayService.currentTelemetry);
     final points = _replayService.flight?.points;
     if (points == null || points.isEmpty) {
       _replayThermal.clear();
-      _telemetry.value = base;
+      _telemetry.value = const CockpitTelemetry(
+        altitude: null, speed: null, climb: null, glide: null, hag: null,
+        history: [], hasSource: true, isReplay: true,
+      );
       return;
     }
+    final base = CockpitTelemetry.fromMap(_replayService.currentTelemetry).copyWith(isReplay: true);
 
     final firstPoint = points.first;
     final takeoffTime = firstPoint.timestamp;
@@ -353,6 +401,11 @@ class TelemetryRepository {
     }
     _lastKnownTrackingState = currentState;
     _lastKnownTakeoffPoint = takeoff;
+    final liveFeed = _liveFeed;
+    if (liveFeed != null) {
+      if (!_routingLiveSensors) liveFeed.refreshCockpit();
+      return;
+    }
     if (_liveSample != null) {
       if (takeoff != null) {
         final lat = _liveSample!.latitude ?? takeoff.latitude;
@@ -364,7 +417,8 @@ class TelemetryRepository {
           takeoff.longitude,
         );
         if (dist <= 15.0) dist = 0.0;
-        final margin = _liveSample!.altitude - takeoff.altitude;
+        final altitude = _liveSample!.altitude;
+        final margin = altitude == null ? null : altitude - takeoff.altitude;
         _liveSample = _liveSample!.copyWith(
           takeoffTime: takeoff.timestamp,
           flightDuration: _liveSample!.flightDuration ?? Duration.zero,
@@ -377,7 +431,7 @@ class TelemetryRepository {
             takeoff.latitude,
             takeoff.longitude,
           ),
-          rtlRequiredGlide: GeodesicNavigation.requiredGlide(dist, margin),
+          rtlRequiredGlide: margin == null ? null : GeodesicNavigation.requiredGlide(dist, margin),
           rtlAltitudeMarginMeters: margin,
         );
       } else {
@@ -412,6 +466,7 @@ class TelemetryRepository {
 
   void dispose() {
     _disposed = true;
+    _detachLiveSensors();
     _sourceSub?.cancel();
     _replayService.removeListener(_onReplayChanged);
     _trackingService?.removeListener(_onTrackingChanged);

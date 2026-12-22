@@ -13,11 +13,6 @@ class FakeSimulationNative extends BrandyflyNative {
   Future<String?> getPlatformVersion() async => 'Mock Android 14';
 
   @override
-  Future<void> configureLocalMockFlightMode(
-    MockFlightModeConfig config,
-  ) async {}
-
-  @override
   Future<bool> audioVarioStart() async => true;
 
   @override
@@ -107,18 +102,8 @@ void main() {
           initialSettings: trackingService.settings,
         );
 
-        final config = MockFlightModeConfig(
-          enabled: true,
-          fixtureVersion: 'mock-flight-v1',
-          seed: 42,
-          logicalClockStep: const Duration(seconds: 1),
-          startTime: DateTime.parse('2026-08-07T00:00:00Z'),
-          provenance: 'synthetic-anonymized',
-        );
-
         await tester.pumpWidget(
           BrandyFlyApp(
-            config: config,
             native: FakeSimulationNative(),
             trackingService: trackingService,
             screenManager: screenManager,

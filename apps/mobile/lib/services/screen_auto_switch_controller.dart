@@ -154,7 +154,8 @@ class ScreenAutoSwitchController {
     DateTime now,
   ) {
     if (telemetry.isStale) return;
-    if (telemetry.effectiveAverageClimb <= minClimbForThermal) return;
+    final climb = telemetry.effectiveAverageClimb;
+    if (climb == null || climb <= minClimbForThermal) return;
     final config = screens.config;
     final target = _firstWith(
       config,
