@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.18.1](https://github.com/markusbrand/brandyfly/compare/brandyfly-v0.18.0...brandyfly-v0.18.1) (2026-12-22)
+
+
+### Bug Fixes
+
+* **ci:** float local brandyfly_native path dependency ([#294](https://github.com/markusbrand/brandyfly/issues/294)) ([0928529](https://github.com/markusbrand/brandyfly/commit/09285292004cdb5bd1228e5a8e2b56a72ba0fb53))
+
 ## [0.18.0](https://github.com/markusbrand/brandyfly/compare/brandyfly-v0.17.3...brandyfly-v0.18.0) (2026-12-22)
 
 
