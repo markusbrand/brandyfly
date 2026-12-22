@@ -16,7 +16,7 @@ dependencies:
   http: ^1.7.0
   path_provider: ^2.1.6
   crypto: ^3.0.8
-  provider: ^6.1.5+1
+  provider: ^6.1.6
 
 dev_dependencies:
   flutter_test:
