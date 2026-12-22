@@ -14,7 +14,7 @@ dependencies:
     path: ../../plugins/brandyfly_native
   maplibre: 0.3.7+1
   http: ^1.7.0
-  path_provider: ^2.1.6
+  path_provider: ^2.1.7
   crypto: ^3.0.8
   provider: ^6.1.6
 
