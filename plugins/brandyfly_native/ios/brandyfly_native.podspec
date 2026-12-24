@@ -14,6 +14,13 @@ Native Android and iOS platform boundary for BrandyFly.
  s.author           = { 'BrandyFly contributors' => 'https://github.com/markusbrand' }
   s.source           = { :path => '.' }
   s.source_files = 'brandyfly_native/Sources/brandyfly_native/**/*'
+
+  airspace_xcframework = 'brandyfly_native/Frameworks/BrandyflyAirspace.xcframework'
+  unless File.file?(File.join(__dir__, airspace_xcframework, 'Info.plist'))
+    raise 'BrandyflyAirspace.xcframework is missing. Run ios/build_airspace_xcframework.sh with bash from the plugin checkout before pod install (see ios/README.md).'
+  end
+  s.vendored_frameworks = airspace_xcframework
+
   s.dependency 'Flutter'
   s.platform = :ios, '16.0'
 

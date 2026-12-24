@@ -16,7 +16,7 @@ pub use ast::{
 pub use benchmark::{AirspaceBenchmarkResult, run_airspace_proximity_benchmark};
 pub use ffi::{
     AirspaceEvaluationInput, AirspaceEvaluationOutput, AirspaceStore, airspace_clear_store,
-    airspace_count, airspace_evaluate, airspace_init_store, airspace_load_dach_fixture,
+    airspace_count, airspace_evaluate, airspace_init_store,
 };
 pub use fixtures::DACH_OPENAIR_SAMPLE;
 pub use parser::{

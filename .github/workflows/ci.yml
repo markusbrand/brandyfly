@@ -44,13 +44,30 @@ jobs:
         with:
           channel: stable
           cache: true
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+      - uses: android-actions/setup-android@v3
+      - name: Install Android native build tools
+        run: sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Validate mobile app
         working-directory: apps/mobile
         run: |
           flutter pub get
           flutter analyze
           flutter test
-          flutter build apk --debug
+          flutter build apk --debug --target-platform android-arm64,android-x64
+      - name: Check Android airspace libraries in APK
+        working-directory: apps/mobile
+        run: |
+          entries=$(unzip -Z1 build/app/outputs/flutter-apk/app-debug.apk)
+          for abi in arm64-v8a x86_64; do
+            entry="lib/$abi/libbrandyfly_airspace.so"
+            if ! grep -Fxq "$entry" <<< "$entries"; then
+              echo "::error::Missing $entry in app-debug.apk"
+              exit 1
+            fi
+          done
       - name: Validate native plugin
         working-directory: plugins/brandyfly_native
         run: |
@@ -60,17 +77,102 @@ jobs:
 
   ios:
     runs-on: macos-latest
+    timeout-minutes: 60
     defaults:
       run:
+        shell: bash
         working-directory: apps/mobile
     steps:
       - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios,aarch64-apple-ios-sim,x86_64-apple-ios
+      - name: Generate iOS airspace XCFramework
+        timeout-minutes: 15
+        working-directory: plugins/brandyfly_native/ios
+        run: bash build_airspace_xcframework.sh
       - uses: subosito/flutter-action@v2
         with:
           channel: stable
           cache: true
-      - run: flutter pub get
-      - run: flutter build ios --debug --no-codesign
+      - name: Prepare Flutter dependencies with SwiftPM enabled
+        run: |
+          flutter config --enable-swift-package-manager
+          flutter pub get
+      - name: Compile iOS device app without signing
+        timeout-minutes: 15
+        run: flutter build ios --debug --no-codesign
+      - name: Compile iOS Simulator app
+        timeout-minutes: 15
+        run: flutter build ios --simulator --debug --no-codesign
+      - name: Select and boot an available iPhone Simulator
+        id: simulator
+        timeout-minutes: 8
+        run: |
+          udid=$(python3 - <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          inventory = json.loads(subprocess.check_output(
+              ["xcrun", "simctl", "list", "devices", "available", "--json"]
+          ))
+          iphone_type = "com.apple.CoreSimulator.SimDeviceType.iPhone-"
+          iphones = [
+              device
+              for runtime, devices in inventory["devices"].items()
+              if runtime.startswith("com.apple.CoreSimulator.SimRuntime.iOS-")
+              for device in devices
+              if device["isAvailable"]
+              and device.get("deviceTypeIdentifier", "").startswith(iphone_type)
+              and device["state"] in ("Booted", "Shutdown")
+          ]
+          if not iphones:
+              sys.exit(f"No booted or bootable iPhone Simulator found: {inventory['devices']}")
+          device = next((phone for phone in iphones if phone["state"] == "Booted"), iphones[0])
+          print(f"Selected {device['name']} ({device['udid']})", file=sys.stderr)
+          print(device["udid"])
+          PY
+          )
+          xcrun simctl bootstatus "$udid" -b
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+      - name: Run Flutter airspace integration test on iOS Simulator
+        timeout-minutes: 20
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          : "${SIMULATOR_UDID:?Missing iPhone Simulator UDID}"
+          report=$(mktemp "$RUNNER_TEMP/airspace-flutter.XXXXXX")
+          trap 'rm -f -- "$report"' EXIT
+          flutter test integration_test/mobile_airspace_runtime_test.dart -d "$SIMULATOR_UDID" \
+            --reporter expanded --file-reporter "json:$report"
+          python3 - "$report" <<'PY'
+          import json
+          import sys
+
+          expected = "Mobile production airspace runtime lifecycle"
+          started = set()
+          with open(sys.argv[1], encoding="utf-8") as report:
+              for line in report:
+                  event = json.loads(line)
+                  if event["type"] == "testStart" and event["test"]["name"] == expected:
+                      started.add(event["test"]["id"])
+                  if (event["type"] == "testDone" and event["testID"] in started
+                          and event["result"] == "success" and event["skipped"] is False):
+                      break
+              else:
+                  sys.exit(f"Expected a passing, non-skipped Flutter test: {expected}")
+          PY
+      - name: Run native airspace nil-open XCTest on iOS Simulator
+        timeout-minutes: 15
+        working-directory: plugins/brandyfly_native/ios
+        env:
+          SIMULATOR_UDID: ${{ steps.simulator.outputs.udid }}
+        run: |
+          flutter_executable=$(command -v flutter)
+          FLUTTER_ROOT=$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().parents[1])' "$flutter_executable")
+          export FLUTTER_ROOT
+          bash test_airspace_xctest.sh
 
   go:
     runs-on: ubuntu-latest

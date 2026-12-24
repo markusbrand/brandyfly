@@ -25,10 +25,17 @@ plugins {
     id("com.android.library")
 }
 
+// Local path dependencies can use the enclosing checkout. Hosted packages contain only the plugin.
+val defaultRustWorkspace = projectDir.canonicalFile.resolve("../../..").canonicalFile
+val rustWorkspace = providers.gradleProperty("brandyflyRustWorkspace")
+    .orElse(providers.environmentVariable("BRANDYFLY_RUST_WORKSPACE"))
+    .orElse(defaultRustWorkspace.path)
+
 android {
     namespace = "rocks.brandstaetter.brandyfly_native"
 
     compileSdk = 36
+    ndkVersion = "28.2.13676358"
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
@@ -46,6 +53,26 @@ android {
 
     defaultConfig {
         minSdk = 29
+
+        ndk {
+            abiFilters += setOf("arm64-v8a", "x86_64")
+        }
+        externalNativeBuild {
+            cmake {
+                arguments += listOf(
+                    "-DBRANDYFLY_RUST_WORKSPACE=${file(rustWorkspace.get()).canonicalPath}",
+                    "-DANDROID_STL=none",
+                )
+                targets += "brandyfly_airspace"
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
     }
 
     testOptions {

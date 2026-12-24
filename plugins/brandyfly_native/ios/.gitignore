@@ -9,6 +9,7 @@ profile
 
 DerivedData/
 build/
+/brandyfly_native/Frameworks/BrandyflyAirspace.xcframework/
 GeneratedPluginRegistrant.h
 GeneratedPluginRegistrant.m
 

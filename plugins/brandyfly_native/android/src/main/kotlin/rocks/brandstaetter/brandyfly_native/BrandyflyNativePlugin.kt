@@ -35,6 +35,7 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
     // This local reference serves to register the plugin with the Flutter Engine and unregister it
     // when the Flutter Engine is detached from the Activity
     private lateinit var channel: MethodChannel
+    private var airspaceChannel: AndroidAirspaceChannel? = null
     private var applicationContext: Context? = null
     private var phoneSensors: AndroidPhoneSensors? = null
     private var accessories: AndroidSkyDropAccessories? = null
@@ -93,6 +94,7 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
     override fun onAttachedToEngine(flutterPluginBinding: FlutterPlugin.FlutterPluginBinding) {
         applicationContext = flutterPluginBinding.applicationContext
         channel = MethodChannel(flutterPluginBinding.binaryMessenger, "brandyfly_native")
+        airspaceChannel = AndroidAirspaceChannel()
         channel.setMethodCallHandler(this)
         val phone = AndroidPhoneSensors(flutterPluginBinding.applicationContext)
         phoneSensors = phone
@@ -126,6 +128,12 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
         result: Result
     ) {
         when (call.method) {
+            AndroidAirspaceChannel.OPEN, AndroidAirspaceChannel.REPLACE,
+            AndroidAirspaceChannel.EVALUATE, AndroidAirspaceChannel.CLEAR -> {
+                val airspace = airspaceChannel
+                if (airspace != null) airspace.dispatch(call, result)
+                else result.error("detached", "Airspace runtime is not attached", null)
+            }
             "getPlatformVersion" -> result.success("Android ${android.os.Build.VERSION.RELEASE}")
             "getMonotonicTimeNanos" -> {
                 result.success(System.nanoTime())
@@ -303,6 +311,8 @@ class BrandyflyNativePlugin @JvmOverloads constructor(
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
+        airspaceChannel?.detach()
+        airspaceChannel = null
         audioVarioSynthesizer.stop()
         onDetachedFromActivity()
         liveChannel?.setStreamHandler(null)
