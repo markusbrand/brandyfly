@@ -47,8 +47,9 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: aarch64-linux-android,x86_64-linux-android
+      - uses: android-actions/setup-android@v3
       - name: Install Android native build tools
-        run: sdkmanager "ndk;28.2.13676358" "cmake;3.22.1"
+        run: sdkmanager "platforms;android-36" "ndk;28.2.13676358" "cmake;3.22.1"
       - name: Validate mobile app
         working-directory: apps/mobile
         run: |
