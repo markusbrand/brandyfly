@@ -1,0 +1,7 @@
+# iOS production boundary verification (task 1.4)
+
+- Implemented local `BrandyflyAirspace.xcframework` generation for arm64 device and arm64/x86_64 Simulator, with the shared C ABI header. The SwiftPM and CocoaPods declarations use the generated artifact. The macOS CI job is configured to generate it and compile both an unsigned device and a Simulator build.
+- Added the Swift serial-worker runtime and the v1 production Flutter channel. The existing synthetic lifecycle test is now shared as `apps/mobile/integration_test/mobile_airspace_runtime_test.dart`.
+- Added `IosAirspaceChannelTests.testNilOpenLeavesRuntimeUnavailable`, which injects a nil opener into the production Swift channel (no production toggle). The macOS CI job now boots an iPhone Simulator and requires both the shared Flutter lifecycle test and the nil-open XCTest to report a passing result.
+- **Verified on Bosgame (Linux):** shell syntax for both iOS scripts, YAML and embedded CI Python parsing, strict OpenSpec validation (37 passed), and shared Dart test format/analyzer checks. The shared lifecycle test and the CI JSON report assertion passed on the Android x86_64 emulator; this is only an Android regression check.
+- **Outstanding on macOS:** run the generator and architecture/module/link checks, build the unsigned iOS device and Simulator apps, and actually execute both Simulator tests (including checking XCTest scheme discovery). See `plugins/brandyfly_native/ios/README.md`. No Apple build, runtime result, or CI execution is claimed here; task 1.4 stays open.

@@ -15,10 +15,16 @@ let package = Package(
         .package(name: "FlutterFramework", path: "../FlutterFramework")
     ],
     targets: [
+        // Generate locally with ../build_airspace_xcframework.sh before resolving the package.
+        .binaryTarget(
+            name: "BrandyflyAirspace",
+            path: "Frameworks/BrandyflyAirspace.xcframework"
+        ),
         .target(
             name: "brandyfly_native",
             dependencies: [
-                .product(name: "FlutterFramework", package: "FlutterFramework")
+                .product(name: "FlutterFramework", package: "FlutterFramework"),
+                "BrandyflyAirspace"
             ],
             resources: [
                 // If your plugin requires a privacy manifest, for example if it uses any required
@@ -30,6 +36,13 @@ let package = Package(
                 // If you have other resources that need to be bundled with your plugin, refer to
                 // the following instructions to add them:
                 // https://developer.apple.com/documentation/xcode/bundling-resources-with-a-swift-package
+            ]
+        ),
+        .testTarget(
+            name: "BrandyflyNativeTests",
+            dependencies: [
+                "brandyfly_native",
+                .product(name: "FlutterFramework", package: "FlutterFramework")
             ]
         )
     ]

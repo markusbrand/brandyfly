@@ -162,18 +162,22 @@ final class IosAudioVarioSynthesizer {
 public class BrandyflyNativePlugin: NSObject, FlutterPlugin {
   private let audioSynthesizer = IosAudioVarioSynthesizer()
   private let phoneSensors = IosPhoneSensors()
+  private let airspaceChannel = IosAirspaceChannel()
   private var liveChannel: FlutterEventChannel?
 
   public static func register(with registrar: FlutterPluginRegistrar) {
     let channel = FlutterMethodChannel(name: "brandyfly_native", binaryMessenger: registrar.messenger())
     let instance = BrandyflyNativePlugin()
     registrar.addMethodCallDelegate(instance, channel: channel)
+    // Flutter only delivers the engine detach callback to published plugins.
+    registrar.publish(instance)
     let liveChannel = FlutterEventChannel(name: "brandyfly_native/live_sensors", binaryMessenger: registrar.messenger())
     liveChannel.setStreamHandler(instance.phoneSensors)
     instance.liveChannel = liveChannel
   }
 
   public func detachFromEngine(for registrar: FlutterPluginRegistrar) {
+    airspaceChannel.detach()
     _ = phoneSensors.onCancel(withArguments: nil)
     liveChannel?.setStreamHandler(nil)
     liveChannel = nil
@@ -181,6 +185,10 @@ public class BrandyflyNativePlugin: NSObject, FlutterPlugin {
   }
 
   public func handle(_ call: FlutterMethodCall, result: @escaping FlutterResult) {
+    if let method = IosAirspaceChannel.Method(rawValue: call.method) {
+      airspaceChannel.dispatch(method, arguments: call.arguments, result: result)
+      return
+    }
     switch call.method {
     case "getPlatformVersion":
       result("iOS " + UIDevice.current.systemVersion)
