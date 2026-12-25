@@ -12,7 +12,7 @@ dependencies:
   shared_preferences: ^2.5.6
   brandyfly_native:
     path: ../../plugins/brandyfly_native
-  maplibre: 0.3.7+1
+  maplibre: 0.5.0
   http: ^1.7.0
   path_provider: ^2.1.6
   crypto: ^3.0.8
@@ -22,7 +22,7 @@ dev_dependencies:
   flutter_test:
     sdk: flutter
   flutter_lints: ^6.0.0
-  maplibre_platform_interface: ^0.3.7+1
+  maplibre_platform_interface: ^0.5.0
   integration_test:
     sdk: flutter
   fake_async: ^1.3.3
